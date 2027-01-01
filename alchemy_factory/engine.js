@@ -19,6 +19,9 @@
     const alchemyAt = lvl => { let m = 1; for (let i = 1; i <= lvl; i++) m += F.alchemy.find(a => i <= a[0])[1]; return m; };
     const levelFor = rate => { for (let l = 0; l <= 400; l++) if (beltAt(l) >= rate - EPS) return l; return null; };
 
+    function sources(fuelFrom = 'off', fertFrom = 'off') {
+      return { fuelFrom, fertFrom, planFuel: fuelFrom !== 'off', planFert: fertFrom !== 'off', ownFuel: fuelFrom === 'make' || fuelFrom === 'build', ownFert: fertFrom === 'make' || fertFrom === 'build' };
+    }
     function settings(s) {
       return {
         belt: s.beltCustom > 0 ? s.beltCustom : beltAt(s.beltLevel || 0),
@@ -30,6 +33,10 @@
         fuel: items[s.fuel] && items[s.fuel].heat ? s.fuel : 'Charcoal Powder',
         fertilizer: items[s.fertilizer] && items[s.fertilizer].nutrient ? s.fertilizer : 'Basic Fertilizer',
         upgrades: s.upgrades || {},
+        // Where fuel and fertilizer come from: 'build' (whatever this build already makes), 'make' (a line for the chosen one),
+        // 'bring' (from outside) or 'off' (totals only). planFuel: belts are planned. ownFuel: the fuel is made here.
+        ...sources(s.fuelFrom, s.fertFrom),
+        heater: data.heaters[s.heater] ? s.heater : Object.keys(data.heaters)[0],
       };
     }
 
@@ -75,6 +82,7 @@
       const inp = { ...r.in };
       let fert = 0;
       if (r.nutrients) { fert = r.nutrients / (items[cfg.fertilizer].nutrient * cfg.fertMult); }
+      if (fert && cfg.planFert) inp[cfg.fertilizer] = (inp[cfg.fertilizer] || 0) + fert;
       const time = r.time || r.nutrients / items[cfg.fertilizer].fertility;
       const paper = 60 / time * (m.manual ? 1 : cfg.speed);        // batches a minute if ports did not matter
       const limits = [];
@@ -90,11 +98,20 @@
         for (const f of flows) limits.push({ dir, item: f.item, ports: p[f.item], need: paper * f.slots, cap: p[f.item] * cfg.belt / f.slots });
         return { ports: p, shared: null };
       };
-      const withFert = fert ? { ...inp, [cfg.fertilizer]: (inp[cfg.fertilizer] || 0) + fert } : inp;
+      const withFert = fert && !cfg.planFert ? { ...inp, [cfg.fertilizer]: (inp[cfg.fertilizer] || 0) + fert } : inp;
       const i = side(withFert, m.beltIn, 'in'), o = side(out, m.beltOut, 'out');
+      // A heated machine can only work as fast as one fuel belt can feed the furnace under it.
+      const heat = r.heatPerBatch || (r.heat || m.heat || 0) * time, fuel = cfg.planFuel ? heat / (items[cfg.fuel].heat * cfg.fuelMult) : 0;
+      const fuelCap = cfg.belt * perSlot(cfg.fuel);
+      if (fuel) limits.push({ dir: 'heat', item: cfg.fuel, ports: 1, need: paper * fuel, cap: fuelCap / fuel });
       const cap = Math.min(...limits.map(l => l.cap), Infinity);
       const rate = Math.min(paper, cap);
-      return { recipe: r, m, in: inp, out, time, paper, rate, fert, inPorts: i.ports, outPorts: o.ports, crowded: i.shared, shared: o.shared,
+      // "all" is everything a batch takes from this build, its fuel included if that is made here. "perHeater" is how many machines one furnace can hold and heat.
+      const all = { ...inp };
+      if (fuel && cfg.ownFuel) all[cfg.fuel] = (all[cfg.fuel] || 0) + fuel;
+      if (fert && cfg.fertFrom === 'bring') delete all[cfg.fertilizer];
+      const perHeater = heat ? Math.max(1, Math.min(down(data.heaters[cfg.heater].slots / (m.heatSlots || 1)), fuel ? down(fuelCap / (fuel * rate)) : Infinity)) : 0;
+      return { recipe: r, m, in: inp, all, heat, fuel, perHeater, out, time, paper, rate, fert, inPorts: i.ports, outPorts: o.ports, crowded: i.shared, shared: o.shared,
         limit: cap < paper * (1 - EPS) ? limits.filter(l => l.cap <= cap * (1 + EPS))[0] : null };
     }
 
@@ -109,7 +126,7 @@
         const r = recipeFor(item, plan, cfg);
         if (!used.has(r.id)) {
           used.set(r.id, machine(r, cfg));
-          for (const i in r.in) if (!seen.has(i)) { seen.add(i); queue.push(i); }
+          for (const i in used.get(r.id).all) if (!seen.has(i)) { seen.add(i); queue.push(i); }
         }
         owner[item] = r.id;
       }
@@ -117,15 +134,16 @@
       const mine = Object.fromEntries(nodes.map(n => [n.recipe.id, Object.keys(owner).filter(i => owner[i] === n.recipe.id)]));
       const eaters = {}, givers = {};
       for (const n of nodes) {
-        for (const i in n.in) (eaters[i] = eaters[i] || []).push(n);
+        for (const i in n.all) (eaters[i] = eaters[i] || []).push(n);
         for (const i in n.out) (givers[i] = givers[i] || []).push(n);
       }
       const need = (item, but) => {
         let v = demand[item] || 0;
-        for (const n of eaters[item] || []) if (n !== but) v += x[n.recipe.id] * n.in[item];
+        for (const n of eaters[item] || []) if (n !== but) v += x[n.recipe.id] * n.all[item];
         for (const n of givers[item] || []) if (n !== but) v -= x[n.recipe.id] * n.out[item];
         return v;
       };
+      for (const n of nodes) for (const i of mine[n.recipe.id]) if (n.out[i] <= (n.all[i] || 0)) return null;   // burns more than it makes
       let ok = false;
       for (let pass = 0; pass < 6000 && !ok; pass++) {
         ok = true;
@@ -133,7 +151,7 @@
         for (const n of nodes) {
           const id = n.recipe.id;
           let v = 0;
-          for (const i of mine[id]) v = Math.max(v, need(i, n) / (n.out[i] - (n.in[i] || 0)));
+          for (const i of mine[id]) v = Math.max(v, need(i, n) / (n.out[i] - (n.all[i] || 0)));
           if (Math.abs(v - x[id]) > 1e-11 * Math.max(1, v)) ok = false;
           x[id] += (v - x[id]) * damp;
           if (!(x[id] < 1e12)) return null;
@@ -149,15 +167,15 @@
     }
 
     const flowThrough = (sol, item) => {       // how much of an item the plan uses up
-      let v = 0; for (const n of sol.nodes) if (n.in[item]) v += n.in[item] * sol.x[n.recipe.id]; return v;
+      let v = 0; for (const n of sol.nodes) if (n.all[item]) v += n.all[item] * sol.x[n.recipe.id]; return v;
     };
     // Solid items used in making one product, for "use up N full belts of ..."
     function inputsOf(item, plan) {
-      const cfg = settings(plan.settings || {});
       if (isSupplied(item, plan)) return [];
+      const { cfg } = resolve(plan);
       const sol = balance({ [item]: 1 }, plan, cfg);
       if (!sol) return [];
-      const list = new Set(sol.nodes.flatMap(n => Object.keys(n.in)));
+      const list = new Set(sol.nodes.flatMap(n => Object.keys(n.all)));
       list.delete(item);
       return [...list].filter(i => !isLiquid(i)).sort((a, b) => (isSupplied(b, plan) - isSupplied(a, plan)) || a.localeCompare(b));
     }
@@ -168,6 +186,10 @@
       if (isSupplied(t.item, plan)) return { error: makers[t.item] ? `${t.item} is marked as supplied, so there is nothing to build for it.` : `${t.item} can only be bought, so there is nothing to build for it.` };
       if (t.mode === 'machines') {
         const n = machine(recipeFor(t.item, plan, cfg), cfg);
+        if (cfg.ownFuel || cfg.ownFert) {         // some of the item may go back into its own line as fuel or fertilizer
+          const sol = balance({ [t.item]: 1 }, plan, cfg), x = sol && sol.x[n.recipe.id];
+          if (x > 0) return { rate: t.value * n.rate / x };
+        }
         return { rate: t.value * n.rate * (n.out[t.item] - (n.in[t.item] || 0)) };
       }
       if (t.mode === 'input') {
@@ -180,15 +202,91 @@
       return { rate: t.value };
     }
 
-    function solve(plan) {
-      const cfg = settings(plan.settings || {}), errors = [], demand = {}, targets = [];
+    // ---- where fuel and fertilizer come from ----
+    const ROLES = { fuel: { from: 'fuelFrom', item: 'fuel', pick: 'fuelPick', power: 'heat' }, fert: { from: 'fertFrom', item: 'fertilizer', pick: 'fertPick', power: 'nutrient' } };
+    const withSource = (cfg, role, from, item) => {
+      const c = { ...cfg, [ROLES[role].from]: from, [ROLES[role].item]: item || cfg[ROLES[role].item] };
+      return Object.assign(c, sources(c.fuelFrom, c.fertFrom));
+    };
+    // A quick count of what a plan takes, without laying out belts.
+    function estimate(plan, cfg) {
+      const demand = {};
+      for (const t of plan.targets || []) { const z = sizeTarget(t, plan, cfg); if (!z.error) demand[t.item] = (demand[t.item] || 0) + z.rate; }
+      if (!Object.keys(demand).length) return null;
+      const sol = balance(demand, plan, cfg); if (!sol || sol.nodes.some(n => n.crowded)) return null;
+      const e = { ids: new Set(), made: new Set(), machines: 0, heaters: 0, heat: 0, fert: 0, bought: sol.bought, spare: sol.spare };
+      for (const n of sol.nodes) {
+        const x = sol.x[n.recipe.id], count = Math.max(1, up(x / n.rate)); e.ids.add(n.recipe.id); e.machines += count;
+        if (n.heat) e.heaters += up(count / n.perHeater);
+        e.heat += n.heat * x; e.fert += n.fert * x; for (const i in n.out) e.made.add(i);
+      }
+      return e;
+    }
+    // How much of a fuel or fertilizer its own line eats, from 0 to 1.
+    function ownShare(item, plan, cfg, role) {
+      const sol = balance({ [item]: 1 }, plan, cfg); if (!sol) return 1;
+      const used = sol.nodes.reduce((a, n) => a + (role === 'fuel' ? n.fuel : n.fert) * sol.x[n.recipe.id], 0);
+      return used / (1 + used);
+    }
+    // What making a fuel or fertilizer here adds, next to bringing the same item in.
+    function compare(item, role, from, plan, cfg, base) {
+      base = base || estimate(plan, withSource(cfg, role, 'bring', item));
+      const c = withSource(cfg, role, from, item), e = estimate(plan, c); if (!e || !base) return null;
+      const added = Math.max(0, e.machines + e.heaters - base.machines - base.heaters), before = base.machines + base.heaters;
+      const fresh = [...e.ids].filter(i => !base.ids.has(i)), share = ownShare(item, plan, c, role);
+      const raw = Object.entries(e.bought).map(([i, v]) => ({ item: i, rate: v - (base.bought[i] || 0) })).filter(r => r.rate > 1e-6);
+      const heavy = (added > .5 * before && added >= 6) || share > .5, complex = fresh.length >= 3;
+      return { item, from, added, before, grow: added / before, fresh: fresh.map(i => byId[i]), share, raw, heavy, complex, leftover: !added && !!base.spare[item], score: added + 3 * fresh.length };
+    }
+    // Everything the build makes that could serve, as it is or after a few more steps. Best fit first.
+    function fromBuild(role, plan, cfg) {
+      const bare = withSource(withSource(cfg, role, 'bring'), role === 'fuel' ? 'fert' : 'fuel', 'bring'), base = estimate(plan, bare);
+      if (!base || !(role === 'fuel' ? base.heat : base.fert)) return { needed: false, list: [] };
+      const reach = (item, depth, path) => {
+        if (base.made.has(item)) return true;
+        if (!depth || path.includes(item) || isSupplied(item, plan)) return false;
+        const r = recipeFor(item, plan, cfg);
+        return !machines[r.machine].manual && Object.keys(r.in).length > 0 && Object.keys(r.in).every(i => reach(i, depth - 1, [...path, item]));
+      };
+      const list = Object.keys(items).filter(i => items[i][ROLES[role].power] && !isLiquid(i) && !isSupplied(i, plan) && reach(i, 3, [])).map(i => compare(i, role, 'build', plan, cfg)).filter(Boolean);
+      return { needed: true, list: list.sort((a, b) => a.score - b.score || items[b.item][ROLES[role].power] - items[a.item][ROLES[role].power]) };
+    }
+    // Settle every choice of source before the real arithmetic starts.
+    function resolve(plan) {
+      const set = plan.settings || {}; let cfg = settings(set); const support = {};
+      for (const role of ['fuel', 'fert']) {
+        const R = ROLES[role], sup = support[role] = { role, asked: cfg[R.from], options: [] };
+        if (sup.asked === 'build' || sup.asked === 'bring') {
+          const other = role === 'fuel' ? withSource(cfg, 'fert', 'bring') : cfg, found = fromBuild(role, plan, other); sup.options = found.list; sup.needed = found.needed;
+          if (sup.asked === 'bring') continue;          // the list only becomes a hint
+          const pick = found.list.find(o => o.item === set[R.pick]) || found.list[0];
+          if (pick) cfg = withSource(cfg, role, 'build', pick.item); else { cfg = withSource(cfg, role, 'bring'); sup.none = found.needed; }
+        }
+      }
+      // A line that uses up more than it makes can't run here, so that item has to come from outside.
+      if (cfg.ownFuel || cfg.ownFert) {
+        const aims = (plan.targets || []).filter(t => items[t.item] && !isSupplied(t.item, plan)).map(t => t.item), works = c => aims.every(i => balance({ [i]: 1 }, plan, c));
+        if (!works(cfg)) for (const roles of [['fuel'], ['fert'], ['fuel', 'fert']]) {
+          let c = cfg; for (const r of roles) c = withSource(c, r, 'bring');
+          if (works(c)) { for (const r of roles) if (cfg[ROLES[r].from] !== 'bring') support[r].forced = true; cfg = c; break; }
+        }
+      }
+      for (const role of ['fuel', 'fert']) {
+        const R = ROLES[role], sup = support[role]; sup.item = cfg[R.item]; sup.from = cfg[R.from];
+        if ((sup.from === 'make' || sup.from === 'build') && !isSupplied(sup.item, plan)) sup.cost = compare(sup.item, role, sup.from, plan, cfg);
+      }
+      return { cfg, support };
+    }
+
+    function solve(plan, given) {                // given: sources already settled, when counting what an own line costs
+      const { cfg, support } = given || resolve(plan), errors = [], demand = {}, targets = [];
       for (const t of plan.targets || []) {
         const s = sizeTarget(t, plan, cfg);
         if (s.error) { errors.push(s.error); continue; }
         demand[t.item] = (demand[t.item] || 0) + s.rate;
         targets.push({ ...t, rate: s.rate });
       }
-      const res = { cfg, errors, targets, demand, steps: [], links: [], flows: [], uneven: [], bought: [], spare: [], ok: false };
+      const res = { cfg, errors, support, targets, demand, steps: [], links: [], flows: [], uneven: [], bought: [], spare: [], ok: false };
       if (!targets.length) return res;
       const sol = balance(demand, plan, cfg);
       if (!sol) { errors.push('The chosen recipes feed each other in a loop that never gets started. Change one of them, or mark one of its items as supplied.'); return res; }
@@ -203,27 +301,40 @@
         const s = { id: n.recipe.id, recipe: n.recipe, machine: n.recipe.machine, info: n.m, node: n, batches, exact, count, use: exact / count,
           paperCount: up(batches / n.paper), limit: n.limit, inputs: flow(n.in), outputs: flow(n.out), main, fert: n.fert * batches };
         s.fill = Object.fromEntries(Object.keys(n.out).filter(i => !isLiquid(i)).map(i => [i, cfg.belt * perSlot(i) / (n.rate * n.out[i])]));
-        s.heat = n.recipe.heatPerBatch ? batches * n.recipe.heatPerBatch : (n.recipe.heat || n.m.heat || 0) * n.time * batches;
+        s.heat = n.heat * batches; s.fuel = n.fuel * batches;
         return s;
       });
       const total = steps.reduce((a, s) => a + s.count, 0);
       if (total > MAX_MACHINES) { errors.push(`This plan needs about ${Math.round(total).toLocaleString('en-US')} machines, and the planner stops at ${MAX_MACHINES.toLocaleString('en-US')}. Ask for less, or raise the machine speed.`); return res; }
-      steps = buildOrder(steps);
+      steps = buildOrder(steps, cfg);
       steps.forEach((s, k) => { s.no = k + 1; });
       res.steps = steps;
       res.bought = Object.entries(sol.bought).map(([item, rate]) => ({ item, rate }));
+      const used = f => steps.reduce((a, s) => a + s[f], 0);
+      for (const [use, item, from, rate] of [['fuel', cfg.fuel, cfg.fuelFrom, used('fuel')], ['fertilizer', cfg.fertilizer, cfg.fertFrom, used('fert')]]) if (from === 'bring' && rate > 0) res.bought.push({ item, rate, use });
       res.spare = Object.entries(sol.spare).map(([item, rate]) => ({ item, rate }));
       design(res, cfg, { even: !(plan.settings && plan.settings.evenSplits === 0) });
       connect(res, cfg);
       res.uneven = unevenSplits(res);
       totals(res, cfg);
+      for (const sup of Object.values(support)) if (!(sup.role === 'fuel' ? res.totals.heat : res.totals.fertRate)) Object.assign(sup, { needed: false, none: false, forced: false, cost: null }); else sup.needed = true;
+      for (const sup of Object.values(support)) if (sup.cost) {
+        // Count again with belts laid out, since even splits can add machines.
+        const other = solve(plan, { cfg: withSource(cfg, sup.role, 'bring'), support: {} }), all = r => r.totals.machines + r.totals.heaters, c = sup.cost;
+        if (other.ok) { c.before = all(other); c.added = Math.max(0, all(res) - c.before); c.grow = c.added / c.before; c.heavy = (c.grow > .5 && c.added >= 6) || c.share > .5; c.leftover = c.leftover && !c.added; }
+        const chosen = sup.options.find(o => o.item === sup.item); if (chosen) chosen.added = c.added;
+        sup.cost.uneven = res.uneven.filter(u => u.item === sup.item && u.links.some(l => (sup.role === 'fuel' ? l.to.heat : l.to.step && l.to.step.fert))).length;
+        if (sup.cost.uneven >= 3) sup.cost.complex = true;
+      }
+      res.starters = starters(res, cfg);
       res.bottleneck = bottleneck(res);
       res.ok = true;
       return res;
     }
 
     // Suppliers before users. Loops are cut where the walk meets a step it is already inside.
-    function buildOrder(steps) {
+    // The fuel and fertilizer lines come first, since everything else waits for them.
+    function buildOrder(steps, cfg) {
       const from = {}, done = new Set(), inside = new Set(), out = [];
       for (const s of steps) for (const i in s.outputs) (from[i] = from[i] || []).push(s);
       const visit = s => {
@@ -232,6 +343,8 @@
         for (const i in s.inputs) for (const p of from[i] || []) visit(p);
         inside.delete(s); done.add(s); out.push(s);
       };
+      if (cfg.ownFuel && steps.some(s => s.fuel)) (from[cfg.fuel] || []).forEach(visit);
+      if (cfg.ownFert && steps.some(s => s.fert)) (from[cfg.fertilizer] || []).forEach(visit);
       steps.forEach(visit);
       return out;
     }
@@ -323,11 +436,29 @@
       return { banks, belts, n: banks.reduce((a, b) => a + b.n, 0) };
     }
 
+    // Machines stand on furnaces, spread as evenly as they go, and every furnace takes fuel on one belt.
+    function heatUp(s, banks, cfg, dress, even) {
+      const per = s.node.perHeater, spread = n => {
+        let k = up(n / per);
+        if (even) for (let j = k; j <= Math.max(k + 1, k * 1.34) && j <= n; j++) if (n % j === 0 && isEven(j)) { k = j; break; }   // a spare furnace is cheaper than an uneven fuel belt
+        return Array.from({ length: k }, (_, j) => Math.floor(n / k) + (j < n % k ? 1 : 0));
+      };
+      // Each run of machines gets its own furnaces, unless sharing them across runs saves some.
+      let sizes = banks.flatMap(b => spread(b.n)); const whole = spread(s.count); if (whole.length < sizes.length) sizes = whole;
+      const rates = []; for (const b of banks) for (let j = 0; j < b.n; j++) rates.push(b.rate);
+      let m = 1; const holds = sizes.map(size => ({ from: m, to: (m += size) - 1 })), cap = cfg.belt * perSlot(cfg.fuel), groups = [];
+      for (const h of holds) {
+        const rate = rates.slice(h.from - 1, h.to).reduce((x, y) => x + y, 0), last = groups[groups.length - 1];
+        if (last && Math.abs(last.rate - rate) < 1e-7 * rate) last.n++; else groups.push({ n: 1, rate });
+      }
+      return { device: cfg.heater, count: sizes.length, holds, item: cfg.fuel, rate: s.fuel, belts: cfg.planFuel ? dress(feed(groups, s.node.fuel, cap), cap) : null };
+    }
+
     // Settle machine counts from the finished goods back to the raw supplies. A few extra machines are allowed
     // where they turn an uneven split into an even one.
     function design(res, cfg, plan) {
-      const steps = res.steps, uses = {}, makes = {};
-      for (const s of steps) { for (const i in s.inputs) (uses[i] = uses[i] || []).push(s); for (const i in s.outputs) (makes[i] = makes[i] || []).push(s); }
+      const steps = res.steps, uses = {}, makes = {}, brought = (s, i) => s.fert && i === cfg.fertilizer && cfg.fertFrom === 'bring';
+      for (const s of steps) { for (const i in s.inputs) if (!brought(s, i)) (uses[i] = uses[i] || []).push(s); if (s.fuel && cfg.ownFuel && !s.inputs[cfg.fuel]) (uses[cfg.fuel] = uses[cfg.fuel] || []).push(s); for (const i in s.outputs) (makes[i] = makes[i] || []).push(s); }
       const capOf = i => (isLiquid(i) ? Infinity : cfg.belt * perSlot(i));
       const dress = (belts, cap) => belts.map((b, k) => Object.assign(b, { no: k + 1, full: b.load / cap, need: b.load }));
       for (const s of [...steps].reverse()) {
@@ -342,14 +473,14 @@
           const users = (uses[i] || []).filter(u => u !== s && u.inBelts);
           // Steps that return part of their own input have already met that part, so only the rest is waiting.
           const others = makes[i].filter(m => m !== s && !m.inputs[i]);
-          if (isLiquid(i) || s.inputs[i] || others.length || res.bought.some(b => b.item === i) || !users.length || users.some(u => u.info.manual)) continue;
-          const waiting = users.flatMap(u => u.inBelts[i]).filter(b => b.need > 1e-7 * b.load);
+          if (isLiquid(i) || s.inputs[i] || others.length || res.bought.some(b => b.item === i && !b.use) || !users.length || users.some(u => u.info.manual)) continue;
+          const waiting = users.flatMap(u => [...(u.inBelts[i] || []), ...(u.fuel && cfg.ownFuel && i === cfg.fuel ? u.heater.belts : [])]).filter(b => b.need > 1e-7 * b.load);
           if (waiting.length) waitingFor[i] = waiting;
         }
         const fixed = !plan.even || s.count > 2000 || res.targets.some(t => t.mode === 'machines' && s.outputs[t.item]);
         const most = fixed ? s.count : s.count + Math.max(1, Math.ceil(s.count * .25));
         let best = null;
-        const extra = banks => solidIn.reduce((a, i) => { const g = feed(banks, s.recipe.in[i], capOf(i)); return g[0].of > 1 ? a : a + 3 * (g.length - Math.max(1, up(s.inputs[i] / capOf(i)))); }, 0);
+        const extra = banks => solidIn.reduce((a, i) => { const g = feed(banks, s.node.in[i], capOf(i)); return g[0].of > 1 ? a : a + 3 * (g.length - Math.max(1, up(s.inputs[i] / capOf(i)))); }, 0);
         for (let n = s.count; n <= most; n++) {
           let cost = 12 * (n - s.count) / s.count;
           if (best && cost >= best.cost) break;
@@ -362,10 +493,13 @@
         const only = Object.keys(waitingFor), solidOut = Object.keys(s.outputs).filter(i => !isLiquid(i));
         if (plan.even && only.length === 1 && solidOut.length === 1 && best.cost > 3) {
           const i = only[0], b = bankPlan(s.outputs[i], s.node.rate, s.node.out[i], waitingFor[i], capOf(i));
-          if (b && b.n <= Math.max(most, fixed ? 0 : s.count + b.banks.length - 1)) { b.cost = 12 * (b.n - s.count) / s.count + extra(b.banks); if (b.cost < best.cost - 1e-9) best = b; }
+          // Fuel goes to many small branches, so a few more machines are allowed there.
+          const roomy = !fixed && cfg.ownFuel && i === cfg.fuel ? Math.ceil(s.count * 1.45) : 0;
+          if (b && b.n <= Math.max(most, roomy, fixed ? 0 : s.count + b.banks.length - 1)) { b.cost = 12 * (b.n - s.count) / s.count + extra(b.banks); if (b.cost < best.cost - 1e-9) best = b; }
         }
         s.count = best.n; s.use = s.exact / s.count; s.banks = best.banks.map(b => ({ n: b.n, use: b.rate / s.node.rate })); s.peak = Math.max(...s.banks.map(b => b.use));
-        for (const i in s.inputs) s.inBelts[i] = dress(feed(best.banks, s.recipe.in[i], capOf(i)), capOf(i));
+        for (const i in s.inputs) s.inBelts[i] = dress(feed(best.banks, s.node.in[i], capOf(i)), capOf(i));
+        if (s.heat) s.heater = heatUp(s, best.banks, cfg, dress, plan.even);
         for (const i in s.outputs) {
           const cap = capOf(i), each = s.outputs[i] / s.count, own = s.inBelts[i];
           let belts = best.belts && i === only[0] ? best.belts : waitingFor[i] && outPlan(s.count, each, waitingFor[i], cap);
@@ -387,12 +521,16 @@
     }
 
     function connect(res, cfg) {
-      const flowItems = new Set(res.steps.flatMap(s => [...Object.keys(s.inputs), ...Object.keys(s.outputs)]));
+      const flowItems = new Set(res.steps.flatMap(s => [...Object.keys(s.inputs), ...Object.keys(s.outputs), ...(s.fuel ? [cfg.fuel] : [])]));
+      // Fuel and fertilizer from outside have belts of their own, apart from any the build makes for itself.
+      const ends = (item, heat) => res.steps.filter(s => (heat ? s.fuel : s.inputs[item])).map(s => ({ kind: 'step', heat, step: s, rate: heat ? s.fuel : s.inputs[item], belts: heat ? s.heater.belts : s.inBelts[item] }));
+      for (const b of res.bought) if (b.use) link(res, b.item, [{ kind: 'bought', rate: b.rate, item: b.item, use: b.use, belts: [] }], ends(b.item, b.use === 'fuel').filter(e => e.heat || e.step.fert), cfg.belt * perSlot(b.item));
       for (const item of flowItems) {
         const cap = isLiquid(item) ? Infinity : cfg.belt * perSlot(item);
         const src = res.steps.filter(s => s.outputs[item]).map(s => ({ kind: 'step', step: s, rate: s.outputs[item], belts: s.outBelts[item] }));
-        const dst = res.steps.filter(s => s.inputs[item]).map(s => ({ kind: 'step', step: s, rate: s.inputs[item], belts: s.inBelts[item] }));
-        const bulkIn = res.bought.find(b => b.item === item), bulkOut = [];
+        const dst = ends(item, false).filter(e => !(e.step.fert && item === cfg.fertilizer && cfg.fertFrom === 'bring'));
+        if (item === cfg.fuel && cfg.ownFuel) dst.push(...ends(item, true));
+        const bulkIn = res.bought.find(b => b.item === item && !b.use), bulkOut = [];
         res.targets.filter(t => t.item === item).forEach(t => bulkOut.push({ kind: 'target', rate: t.rate, item }));
         const sp = res.spare.find(b => b.item === item); if (sp) bulkOut.push({ kind: 'spare', rate: sp.rate, item });
         if (bulkIn) src.push({ kind: 'bought', rate: bulkIn.rate, item, belts: [] });
@@ -464,8 +602,20 @@
 
     function totals(res, cfg) {
       const heat = res.steps.reduce((a, s) => a + s.heat, 0), slots = res.steps.reduce((a, s) => a + s.heatSlots, 0), fert = res.steps.reduce((a, s) => a + s.fert, 0);
-      res.totals = { machines: res.steps.reduce((a, s) => a + s.count, 0), heat, slots, fuel: cfg.fuel, fuelRate: heat / (items[cfg.fuel].heat * cfg.fuelMult), fertilizer: cfg.fertilizer, fertRate: fert,
+      const heaters = res.steps.reduce((a, s) => a + (s.heater ? s.heater.count : 0), 0);
+      res.totals = { heater: cfg.heater, heaters, machines: res.steps.reduce((a, s) => a + s.count, 0), heat, slots, fuel: cfg.fuel, fuelRate: heat / (items[cfg.fuel].heat * cfg.fuelMult), fertilizer: cfg.fertilizer, fertRate: fert,
         plants: res.steps.filter(s => s.recipe.plant).map(s => ({ seed: s.recipe.plant, machine: s.machine, count: s.count })) };
+    }
+
+    // Steps that need fuel or fertilizer which cannot be made until they are running. Each needs a first load by hand.
+    function starters(res, cfg) {
+      const out = new Map();
+      for (const [item, wants] of [[cfg.ownFuel && cfg.fuel, s => s.fuel], [cfg.ownFert && cfg.fertilizer, s => s.fert]]) {
+        const seen = new Set(), walk = s => { if (seen.has(s)) return; seen.add(s); for (const l of res.flows) if (l.to.step === s && l.from.step) walk(l.from.step); };
+        res.steps.filter(s => s.outputs[item]).forEach(walk);
+        for (const s of seen) if (wants(s) && res.flows.some(l => l.to.step === s && l.item === item && l.from.step)) out.set(s, (out.get(s) || []).concat(item));
+      }
+      return out;
     }
 
     // The step that runs out first if every final item is scaled up together.

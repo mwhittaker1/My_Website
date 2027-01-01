@@ -122,3 +122,56 @@ test('banks of machines still make exactly what is needed', () => {
     for (const i in s.outputs) near(s.outBelts[i].reduce((a, b) => a + b.load, 0), s.outputs[i], s.id); for (const i in s.inputs) near(s.inBelts[i].reduce((a, b) => a + b.load, 0), s.inputs[i], s.id);
   }
 });
+
+// ---- fuel, furnaces and fertilizer ----
+const HERE = { fuelFrom: 'make', fertFrom: 'make' }, AWAY = { fuelFrom: 'bring', fertFrom: 'bring' }, BUILD = { fuelFrom: 'build', fertFrom: 'build' };
+test('a Kiln burns 18.75 Charcoal Powder a minute on its own Stone Furnace', () => {
+  const r = E.solve(plan([{ item: 'Glass', mode: 'machines', value: 2 }], AWAY, { supplied: { Sand: 1 } })), s = step(r, 'Glass');
+  near(s.fuel, 37.5); assert.equal(s.heater.count, 2); assert.deepEqual(s.heater.belts.map(b => [b.from, b.to]), [[1, 2]]);
+  near(r.bought.find(b => b.use === 'fuel').rate, 37.5);
+});
+test('three Crucibles share a Stone Furnace and fourteen a Blast Furnace', () => {
+  const on = (value, heater) => step(E.solve(plan([{ item: 'Charcoal', mode: 'machines', value }], { ...AWAY, heater, fuel: 'Coke' }, { supplied: { Plank: 1 } })), 'Charcoal').heater;
+  assert.equal(on(3).count, 1); assert.equal(on(6).count, 2); assert.equal(on(14, 'Blast Furnace').count, 1);
+});
+test('a weak fuel slows a hot machine to what one fuel belt carries', () => {
+  const t = [{ item: 'Glass', mode: 'machines', value: 1 }], s = step(E.solve(plan(t, { ...AWAY, fuel: 'Charcoal Powder', speedCustom: 400 }, { supplied: { Sand: 1 } })), 'Glass');
+  assert.ok(s.limit);
+  const p = E.solve(plan([{ item: 'Steel Ingot', mode: 'rate', value: 15 }], { ...AWAY, fuel: 'Plank' }));
+  for (const x of p.steps) if (x.heater) for (const b of x.heater.belts) assert.ok(b.full <= 1 + 1e-5);
+});
+test('one Nursery on Basic Fertilizer grows 30 Flax a minute from 5 fertilizer', () => {
+  const r = E.solve(plan([{ item: 'Flax', mode: 'machines', value: 1 }], AWAY)); near(r.targets[0].rate, 30); near(r.bought[0].rate, 5); near(step(r, 'Flax').inBelts['Basic Fertilizer'][0].load, 5);
+});
+test('fuel brought in stays apart from the same item made here', () => {
+  const r = E.solve(plan([{ item: 'Brick', mode: 'machines', value: 2 }], AWAY)); assert.ok(step(r, 'Charcoal Powder'));
+  for (const l of r.links) if (l.to.heat) assert.equal(l.from.kind, 'bought');
+});
+test('final machines count what comes out, even when some goes back as fuel', () => {
+  const r = E.solve(plan([{ item: 'Charcoal Powder', mode: 'machines', value: 3 }], HERE)); assert.equal(step(r, 'Charcoal Powder').count, 3); near(r.targets[0].rate, 30); assert.ok(r.starters.size);
+});
+test('material from the build: Planks are found, and nothing is invented when there is none', () => {
+  const r = E.solve(plan([{ item: 'Plank', mode: 'rate', value: 60 }, { item: 'Iron Ingot', mode: 'rate', value: 30 }], BUILD));
+  assert.deepEqual(r.support.fuel.options.map(o => o.item), ['Plank', 'Charcoal', 'Charcoal Powder']); assert.equal(r.cfg.fuel, 'Plank'); assert.ok(!r.support.fuel.cost.heavy);
+  const c = E.solve(plan([{ item: 'Plank', mode: 'rate', value: 60 }, { item: 'Iron Ingot', mode: 'rate', value: 30 }], { ...BUILD, fuelPick: 'Charcoal Powder' }));
+  assert.equal(c.cfg.fuel, 'Charcoal Powder'); assert.ok(c.support.fuel.cost.heavy);
+  const n = E.solve(plan([{ item: 'Iron Ingot', mode: 'rate', value: 30 }], BUILD)); assert.ok(n.support.fuel.none); assert.equal(n.cfg.fuelFrom, 'bring');
+});
+test('every item with fuel and fertilizer planned: flows balance, belts fit, furnaces hold every machine', () => {
+  for (const set of [HERE, { ...BUILD, heater: 'Blast Furnace', speedLevel: 6, beltLevel: 3 }]) for (const item of Object.keys(E.makers)) {
+    if (data.supplied.includes(item)) continue;
+    let value = 1, r = E.solve(plan([{ item, mode: 'rate', value }], set));
+    while (!r.ok && /machines, and/.test(r.errors[0])) r = E.solve(plan([{ item, mode: 'rate', value: value /= 10 }], set));
+    assert.ok(r.ok, item + ': ' + r.errors);
+    const sum = (a, f) => a.reduce((x, y) => x + (f(y) || 0), 0);
+    for (const i of new Set(r.links.map(l => l.item))) {
+      const made = sum(r.steps, s => s.outputs[i]) + sum(r.bought.filter(b => b.item === i), b => b.rate), fuel = r.cfg.planFuel && r.cfg.fuel === i ? sum(r.steps, s => s.fuel) : 0;
+      const gone = sum(r.steps, s => s.inputs[i]) + fuel + sum(r.spare.filter(b => b.item === i), b => b.rate) + (i === item ? value : 0), linked = sum(r.links.filter(l => l.item === i), l => l.rate);
+      assert.ok(Math.abs(made - gone) <= 1e-5 * Math.max(1, made), `${item}/${i} ${made} ${gone}`); assert.ok(Math.abs(linked - made) <= 1e-5 * Math.max(1, made), `${item}/${i} links ${linked} ${made}`);
+    }
+    for (const s of r.steps) if (s.heat) {
+      const h = s.heater; assert.equal(h.holds.length, h.count); assert.equal(h.holds[h.count - 1].to, s.count); near(sum(h.belts, b => b.load), s.fuel);
+      for (const x of h.holds) assert.ok((x.to - x.from + 1) * s.info.heatSlots <= data.heaters[h.device].slots); for (const b of h.belts) assert.ok(b.full <= 1 + 1e-5, item + s.id);
+    }
+  }
+});
