@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const data = window.GAME_DATA, E = window.PlannerEngine.create(data), D = window.PlannerDiagram, T = window.PlannerHookups.create(E);
-  const { esc, num, pct, plural, fillText } = D, $ = id => document.getElementById(id);
+  const { icon, esc, num, pct, plural, fillText } = D, $ = id => document.getElementById(id);
   const hosted = !!window.claude || window.self !== window.top;   // previewed inside another page: no downloads or plan links
 
   // ---------- the plan ----------
@@ -107,7 +107,7 @@
     const cfg = res.cfg;
     $('recipes').innerHTML = [...items].filter(i => E.makers[i]).sort().map(i => {
       const list = E.makers[i], sup = E.isSupplied(i, plan), cur = E.recipeFor(i, plan, cfg), b = res.bought.find(x => x.item === i && !x.use), id = 'r' + Object.keys(data.items).indexOf(i);
-      return `<div class="recipe"><label class="check"><input type="checkbox" id="${id}s" data-sup="${esc(i)}"${sup ? ' checked' : ''}>${esc(i)}</label><small>${sup ? (b ? num(b.rate) + '/min in' : 'supplied') : list.length > 1 ? list.length + ' recipes' : ''}</small>
+      return `<div class="recipe"><label class="check"><input type="checkbox" id="${id}s" data-sup="${esc(i)}"${sup ? ' checked' : ''}>${icon(i)}${esc(i)}</label><small>${sup ? (b ? num(b.rate) + '/min in' : 'supplied') : list.length > 1 ? list.length + ' recipes' : ''}</small>
         ${!sup && list.length > 1 ? `<select id="${id}r" data-recipe="${esc(i)}" aria-label="Recipe for ${esc(i)}">${list.map(r => `<option value="${esc(r.id)}"${r === cur ? ' selected' : ''}>${esc(recipeName(r, i))}</option>`).join('')}</select>` : ''}</div>`;
     }).join('');
   }
@@ -144,11 +144,12 @@
     document.body.dataset.pane = pane;
     $('phoneBar').innerHTML = [['setup', 'Set up'], ['flow', 'Flow'], ['belts', 'Belts'], ['layout', 'Layout'], ['list', 'List']].map(([k, n]) => `<button id="bar-${k}" data-go="${k}"${k === now ? ' aria-current="page"' : ''}>${n}</button>`).join(''); }
 
-  let box = null, boxFor = '', hideLines = store.get('hideLines') === true;
+  let box = null, boxFor = '', hideLines = store.get('hideLines') === true, itemColors = store.get('itemColors') === true;
+  const colorBox = () => `<label class="tick"><input type="checkbox" id="itemColors"${itemColors ? ' checked' : ''}>Item colors</label>`;
   function drawGraph(el) {
-    const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
+    const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines, itemColors), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
     el.className = 'canvas';
-    el.innerHTML = `<svg id="graph" role="group" aria-label="Production flow">${g.svg}</svg><div class="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div>${has ? `<label class="lines"><input type="checkbox" id="showLines"${hideLines ? '' : ' checked'}>Fuel and fertilizer lines</label>` : ''}<div class="key">${view === 'flow' ? 'Thicker lines carry more.' : 'Belts needed for each flow, and how full they are.'} ${phone.matches ? 'Tap a step for its layout. Pinch to zoom.' : 'Click a step for its layout. Drag or scroll to move, Ctrl+scroll to zoom.'}</div>`;
+    el.innerHTML = `<svg id="graph"${itemColors ? ' class="items"' : ''} role="group" aria-label="Production flow">${g.svg}</svg><div class="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div><div class="lines">${colorBox()}${has ? `<label class="tick"><input type="checkbox" id="showLines"${hideLines ? '' : ' checked'}>Fuel and fertilizer lines</label>` : ''}</div><div class="key">${view === 'flow' ? 'Thicker lines carry more.' : 'Belts needed for each flow, and how full they are.'}${g.spare && !phone.matches ? ' Dotted lines lead to leftovers.' : ''} ${phone.matches ? 'Tap a step for its layout. Pinch to zoom.' : 'Click a step for its layout. Drag or scroll to move, Ctrl+scroll to zoom.'}</div>`;
     if (has) $('showLines').onchange = e => { hideLines = !e.target.checked; store.set('hideLines', hideLines); drawView(); $('showLines').focus(); };
     const svg = $('graph'), set = () => svg.setAttribute('viewBox', box.join(' '));
     const ratio = () => svg.clientWidth / Math.max(1, svg.clientHeight);
@@ -188,24 +189,24 @@
   }
   function drawLayout(el) {
     el.className = '';
-    el.innerHTML = `<div class="guide"><p>Work from the top: each step only needs what earlier steps make, apart from loops, which say so. Numbers in circles are belts, and small squares are splitters, each sharing its belt equally. Percentages in the boxes show how busy each machine is.</p>${res.steps.map(s => {
-      const t = T.stepText(res, s), lim = T.limitText(s, res.cfg), half = (name, l) => `<div>${l.length ? l.map(i => `<h4>${name}: ${esc(i.item)}</h4><ul>${i.text.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('') : `<h4>${name}</h4><p>No belts needed.</p>`}</div>`;
-      return `<section class="station${plan.done[s.id] ? ' done' : ''}" id="step${s.no}"><div class="head"><h3>${esc(t.title)}</h3><span>${esc(t.build)}</span><label><input type="checkbox" id="done${s.no}" data-done="${esc(s.id)}"${plan.done[s.id] ? ' checked' : ''}>Built</label></div>
-        <div class="scroll" tabindex="0" aria-label="Drawing of step ${s.no}">${D.station(s, E.isLiquid, phone.matches)}</div>${lim ? `<p class="note">${esc(lim)}</p>` : ''}<div class="hook">${half('In', t.ins)}${half('Out', t.outs)}</div>${t.notes.map(n => `<p>${esc(n)}</p>`).join('')}</section>`;
+    el.innerHTML = `<div class="guide"><p>Work from the top: each step only needs what earlier steps make, apart from loops, which say so. Numbers in circles are belts, and small squares are splitters, each sharing its belt equally. Percentages in the boxes show how busy each machine is.</p>${colorBox()}${res.steps.map(s => {
+      const t = T.stepText(res, s), lim = T.limitText(s, res.cfg), half = (name, l) => `<div>${l.length ? l.map(i => `<h4>${icon(i.item)}${name}: ${esc(i.item)}</h4><ul>${i.text.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('') : `<h4>${name}</h4><p>No belts needed.</p>`}</div>`;
+      return `<section class="station${plan.done[s.id] ? ' done' : ''}" id="step${s.no}"><div class="head"><h3>${icon(s.main)}${esc(t.title)}</h3><span>${esc(t.build)}</span><label><input type="checkbox" id="done${s.no}" data-done="${esc(s.id)}"${plan.done[s.id] ? ' checked' : ''}>Built</label></div>
+        <div class="scroll" tabindex="0" aria-label="Drawing of step ${s.no}">${D.station(s, E.isLiquid, phone.matches, itemColors)}</div>${lim ? `<p class="note">${esc(lim)}</p>` : ''}<div class="hook">${half('In', t.ins)}${half('Out', t.outs)}</div>${t.notes.map(n => `<p>${esc(n)}</p>`).join('')}</section>`;
     }).join('')}</div>`;
   }
   function drawList(el) {
     el.className = '';
-    const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td><b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.heater ? `<br>on ${esc(plural(s.heater.count, s.heater.device))}` : ''}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
+    const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td>${Object.keys(s.outputs).map(icon).join('')}<b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.heater ? `<br>on ${esc(plural(s.heater.count, s.heater.device))}` : ''}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
       <td>${Object.entries(s.outputs).map(([i, v]) => num(v)).join(' + ')}</td><td>${Object.keys(s.outputs).map(i => E.isLiquid(i) ? 'pipe' : s.info.manual ? 'by hand' : Math.max(1, Math.ceil(s.outputs[i] / res.cfg.belt / E.perSlot(i) - 1e-6)).toLocaleString('en-US')).join(' + ')}</td><td>${Object.keys(s.outputs).map(i => (s.fill[i] && !s.info.manual ? num(s.fill[i]) : 'n/a')).join(' + ')}</td></tr>`).join('');
     const t = res.totals, small = (h, body) => `<div><h3>${h}</h3>${body}</div>`, tab = (heads, r) => `<table class="simple"><thead><tr>${heads.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${r}</tbody></table>`;
     const belts = (i, v) => (E.isLiquid(i) ? 'pipe' : Math.max(1, Math.ceil(v / res.cfg.belt / E.perSlot(i) - 1e-6)).toLocaleString('en-US'));
     const heatNote = () => ['fuel', 'fert'].filter(r => (r === 'fuel' ? t.heat : t.fertRate)).map(r => { const u = res.support[r], w = r === 'fuel' ? 'Fuel' : 'Fertilizer'; return u.from === 'off' ? `${w} is a total only, with no belts planned.` : u.cost ? `${w} is made in this plan.` : `${w} is brought in.`; }).join(' ');
     const plants = {}; for (const p of t.plants) plants[p.seed] = (plants[p.seed] || 0) + p.count;
     el.innerHTML = `<div class="guide"><div><h3>What to build</h3><div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>Makes</th><th>Machines</th><th>Busy</th><th>Output/min</th><th>Belts to carry it</th><th>Machines to fill a belt</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-      <div class="halves">${small('Bring in', res.bought.length ? tab(['Item', 'Per minute', 'Belts'], res.bought.map(b => `<tr><td>${esc(b.item)}${b.use === 'fuel' ? ' (fuel)' : ''}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join('')) : '<p>Nothing.</p>')}
+      <div class="halves">${small('Bring in', res.bought.length ? tab(['Item', 'Per minute', 'Belts'], res.bought.map(b => `<tr><td>${icon(b.item)}${esc(b.item)}${b.use === 'fuel' ? ' (fuel)' : ''}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join('')) : '<p>Nothing.</p>')}
       ${small('Heat and fertilizer', `<p>${esc(heatNote())}</p>${tab(['Need', 'Amount', 'Per minute'], `${t.heat ? `<tr><td>Heat</td><td>${num(t.heat / 60)}/s</td><td>${num(t.fuelRate)} ${esc(t.fuel)}</td></tr><tr><td>Furnaces</td><td>${esc(plural(t.heaters, t.heater))}</td><td></td></tr>` : '<tr><td>Heat</td><td>none</td><td></td></tr>'}${t.fertRate ? `<tr><td>Fertilizer</td><td></td><td>${num(t.fertRate)} ${esc(t.fertilizer)}</td></tr>` : ''}${Object.entries(plants).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v} once</td><td></td></tr>`).join('')}`)}`)}
-      ${res.spare.length ? small('Left over', tab(['Item', 'Per minute', 'Belts'], res.spare.map(b => `<tr><td>${esc(b.item)}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join(''))) : ''}</div>
+      ${res.spare.length ? small('Left over', tab(['Item', 'Per minute', 'Belts'], res.spare.map(b => `<tr><td>${icon(b.item)}${esc(b.item)}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join(''))) : ''}</div>
       <div><div class="titled"><h3>Hookup steps</h3><button id="copyText">Copy as text</button></div><pre class="steps" id="planText">${esc(T.planText(res, plan.name))}</pre></div></div>`;
     const heads = [...el.querySelectorAll('.stack th')].map(x => x.textContent); el.querySelectorAll('.stack tbody tr').forEach(r => [...r.cells].forEach((c, k) => { c.dataset.l = heads[k]; }));
     $('copyText').onclick = () => copy($('planText').textContent, $('planText'));
@@ -275,7 +276,7 @@
   addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); swap(past, future); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); swap(future, past); } });
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { view = b.dataset.tab; drawView(); $('tab-' + view).focus(); } });
   $('tabs').addEventListener('keydown', e => { const k = Object.keys(TABS), by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (by) { view = k[(k.indexOf(view) + by + k.length) % k.length]; drawView(); $('tab-' + view).focus(); } });
-  $('view').addEventListener('change', e => { const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
+  $('view').addEventListener('change', e => { if (e.target.id === 'itemColors') { itemColors = e.target.checked; store.set('itemColors', itemColors); drawView(); $('itemColors').focus(); return; } const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
   // A phone keyboard changes only the height, so redraw only when the width changes.
   addEventListener('resize', () => { if (res && res.ok && innerWidth !== shownWidth) { box = null; drawSummary(); drawView(); } });
   $('phoneBar').addEventListener('click', e => { const k = e.target.dataset.go; if (!k) return; pane = k === 'setup' ? 'setup' : 'view'; if (k !== 'setup') view = k; drawView(); $('bar-' + k).focus(); });
@@ -293,7 +294,7 @@
   $('openGo').onclick = () => tryOpen($('openText').value);
   $('openFile').onchange = e => { const f = e.target.files[0]; if (f) f.text().then(tryOpen); e.target.value = ''; };
 
-  $('about').innerHTML = `<span>Game data from ${T.list(data.credits.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`))}. Thank you to the people who collected it.</span><span>Data for game version ${esc(data.gameVersion)}, collected ${esc(data.retrieved)}. These are community figures and have not been checked in the game.</span>${data.sources.map(s => `<span>${esc(s)}</span>`).join('')}<span>A fan-made tool, not connected with the makers of Alchemy Factory.</span>`;
+  $('about').innerHTML = `<span>Game data from ${T.list(data.credits.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`))}. Item icons from alchemyfactoryrecipes.com. Thank you to the people who collected it all.</span><span>Data for game version ${esc(data.gameVersion)}, collected ${esc(data.retrieved)}. These are community figures and have not been checked in the game.</span>${data.sources.map(s => `<span>${esc(s)}</span>`).join('')}<span>A fan-made tool, not connected with the makers of Alchemy Factory.</span>`;
   redraw();
   function fromHash() {
     if (!location.hash.startsWith('#plan=')) return;

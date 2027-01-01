@@ -20,6 +20,14 @@ Plans are saved in each person's own browser, so changes are shared by sending a
 Everything about the game is in `data/game-data.js`: recipes, machines, ports, belt and speed formulas.
 Edit that file, change `gameVersion`, and reload. No other file needs to change.
 
+## Change an item's color
+Tick "Item colors" above the diagram or the layout guide to use them. The colors are in `data/item-colors.js`, one per item.
+They are matched by eye to the item icons.
+
+## Item icons
+The pictures are in `icons/` and listed in `data/item-icons.js`. An item without one just shows its name.
+They come from alchemyfactoryrecipes.com. Mick was told on the community Discord that they can be used. Keep the credit.
+
 ## Where the data comes from
 The recipes come from a community dataset
 (github.com/alchemyfactorytools/alchemyfactorytools.github.io, which credits starfi5h/AlchemyFactoryCalculator).
