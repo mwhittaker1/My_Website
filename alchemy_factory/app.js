@@ -144,11 +144,12 @@
     document.body.dataset.pane = pane;
     $('phoneBar').innerHTML = [['setup', 'Set up'], ['flow', 'Flow'], ['belts', 'Belts'], ['layout', 'Layout'], ['list', 'List']].map(([k, n]) => `<button id="bar-${k}" data-go="${k}"${k === now ? ' aria-current="page"' : ''}>${n}</button>`).join(''); }
 
-  let box = null, boxFor = '', hideLines = store.get('hideLines') === true;
+  let box = null, boxFor = '', hideLines = store.get('hideLines') === true, itemColors = store.get('itemColors') === true;
+  const colorBox = () => `<label class="tick"><input type="checkbox" id="itemColors"${itemColors ? ' checked' : ''}>Item colors</label>`;
   function drawGraph(el) {
-    const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
+    const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines, itemColors), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
     el.className = 'canvas';
-    el.innerHTML = `<svg id="graph" role="group" aria-label="Production flow">${g.svg}</svg><div class="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div>${has ? `<label class="lines"><input type="checkbox" id="showLines"${hideLines ? '' : ' checked'}>Fuel and fertilizer lines</label>` : ''}<div class="key">${view === 'flow' ? 'Thicker lines carry more.' : 'Belts needed for each flow, and how full they are.'} ${phone.matches ? 'Tap a step for its layout. Pinch to zoom.' : 'Click a step for its layout. Drag or scroll to move, Ctrl+scroll to zoom.'}</div>`;
+    el.innerHTML = `<svg id="graph"${itemColors ? ' class="items"' : ''} role="group" aria-label="Production flow">${g.svg}</svg><div class="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div><div class="lines">${colorBox()}${has ? `<label class="tick"><input type="checkbox" id="showLines"${hideLines ? '' : ' checked'}>Fuel and fertilizer lines</label>` : ''}</div><div class="key">${view === 'flow' ? 'Thicker lines carry more.' : 'Belts needed for each flow, and how full they are.'}${g.spare && !phone.matches ? ' Dotted lines lead to leftovers.' : ''} ${phone.matches ? 'Tap a step for its layout. Pinch to zoom.' : 'Click a step for its layout. Drag or scroll to move, Ctrl+scroll to zoom.'}</div>`;
     if (has) $('showLines').onchange = e => { hideLines = !e.target.checked; store.set('hideLines', hideLines); drawView(); $('showLines').focus(); };
     const svg = $('graph'), set = () => svg.setAttribute('viewBox', box.join(' '));
     const ratio = () => svg.clientWidth / Math.max(1, svg.clientHeight);
@@ -188,10 +189,10 @@
   }
   function drawLayout(el) {
     el.className = '';
-    el.innerHTML = `<div class="guide"><p>Work from the top: each step only needs what earlier steps make, apart from loops, which say so. Numbers in circles are belts, and small squares are splitters, each sharing its belt equally. Percentages in the boxes show how busy each machine is.</p>${res.steps.map(s => {
+    el.innerHTML = `<div class="guide"><p>Work from the top: each step only needs what earlier steps make, apart from loops, which say so. Numbers in circles are belts, and small squares are splitters, each sharing its belt equally. Percentages in the boxes show how busy each machine is.</p>${colorBox()}${res.steps.map(s => {
       const t = T.stepText(res, s), lim = T.limitText(s, res.cfg), half = (name, l) => `<div>${l.length ? l.map(i => `<h4>${name}: ${esc(i.item)}</h4><ul>${i.text.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`).join('') : `<h4>${name}</h4><p>No belts needed.</p>`}</div>`;
       return `<section class="station${plan.done[s.id] ? ' done' : ''}" id="step${s.no}"><div class="head"><h3>${esc(t.title)}</h3><span>${esc(t.build)}</span><label><input type="checkbox" id="done${s.no}" data-done="${esc(s.id)}"${plan.done[s.id] ? ' checked' : ''}>Built</label></div>
-        <div class="scroll" tabindex="0" aria-label="Drawing of step ${s.no}">${D.station(s, E.isLiquid, phone.matches)}</div>${lim ? `<p class="note">${esc(lim)}</p>` : ''}<div class="hook">${half('In', t.ins)}${half('Out', t.outs)}</div>${t.notes.map(n => `<p>${esc(n)}</p>`).join('')}</section>`;
+        <div class="scroll" tabindex="0" aria-label="Drawing of step ${s.no}">${D.station(s, E.isLiquid, phone.matches, itemColors)}</div>${lim ? `<p class="note">${esc(lim)}</p>` : ''}<div class="hook">${half('In', t.ins)}${half('Out', t.outs)}</div>${t.notes.map(n => `<p>${esc(n)}</p>`).join('')}</section>`;
     }).join('')}</div>`;
   }
   function drawList(el) {
@@ -275,7 +276,7 @@
   addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); swap(past, future); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); swap(future, past); } });
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { view = b.dataset.tab; drawView(); $('tab-' + view).focus(); } });
   $('tabs').addEventListener('keydown', e => { const k = Object.keys(TABS), by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (by) { view = k[(k.indexOf(view) + by + k.length) % k.length]; drawView(); $('tab-' + view).focus(); } });
-  $('view').addEventListener('change', e => { const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
+  $('view').addEventListener('change', e => { if (e.target.id === 'itemColors') { itemColors = e.target.checked; store.set('itemColors', itemColors); drawView(); $('itemColors').focus(); return; } const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
   // A phone keyboard changes only the height, so redraw only when the width changes.
   addEventListener('resize', () => { if (res && res.ok && innerWidth !== shownWidth) { box = null; drawSummary(); drawView(); } });
   $('phoneBar').addEventListener('click', e => { const k = e.target.dataset.go; if (!k) return; pane = k === 'setup' ? 'setup' : 'view'; if (k !== 'setup') view = k; drawView(); $('bar-' + k).focus(); });

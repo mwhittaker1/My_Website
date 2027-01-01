@@ -175,3 +175,23 @@ test('every item with fuel and fertilizer planned: flows balance, belts fit, fur
     }
   }
 });
+
+// The drawing: leftovers stand clear of everything else, and every item has a color.
+global.window = {}; require('../data/item-colors.js'); require('../diagram.js');
+const D = global.window.PlannerDiagram; delete global.window;
+test('every item has a color', () => {
+  for (const i in data.items) assert.match(D.COLORS[i] || '', /^#[0-9a-f]{6}$/, i);
+  for (const i in D.COLORS) assert.ok(data.items[i], i);
+});
+test('leftovers stand beside their machine and no boxes overlap', () => {
+  let seen = 0, most = 0;
+  for (const item in E.makers) for (const mode of ['flow', 'belts']) {
+    const r = E.solve(plan([{ item, mode: 'rate', value: 100 }])); if (!r.ok || !r.steps.length) continue;
+    const { svg } = D.flow(r, mode, false, true), box = [...svg.matchAll(/<g class="node (\w+)[^>]*><rect x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => [m[1], +m[2], +m[3], +m[4], +m[5]]);
+    assert.ok(!/NaN|undefined|Infinity/.test(svg), item);
+    box.forEach((a, k) => box.slice(k + 1).forEach(b => assert.ok(a[1] + a[3] <= b[1] + .2 || b[1] + b[3] <= a[1] + .2 || a[2] + a[4] <= b[2] || b[2] + b[4] <= a[2], `${item}: boxes overlap`)));
+    const spare = box.filter(b => b[0] === 'spare'); assert.equal(spare.length, r.flows.filter(f => f.to.kind === 'spare').length); assert.equal((svg.match(/class="dots"/g) || []).length, spare.length);
+    seen += spare.length; most = Math.max(most, spare.length);
+  }
+  assert.ok(seen > 0 && most > 1);
+});
