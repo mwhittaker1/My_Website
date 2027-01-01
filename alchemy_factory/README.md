@@ -28,10 +28,20 @@ They are matched by eye to the item icons.
 The pictures are in `icons/` and listed in `data/item-icons.js`. An item without one just shows its name.
 They come from alchemyfactoryrecipes.com. Mick was told on the community Discord that they can be used. Keep the credit.
 
+## Sections
+The Sections view draws each step as blocks to build, to scale, with every belt on its own height. Running belts between blocks is left to you.
+`sections.js` cuts a step where no belt or furnace reaches the next machine, then puts each belt on the lowest height that is clear.
+Machine shapes and port positions are in `data/machine-shapes.js`.
+- Assumed, not checked in the game: crossing belts can sit one level apart (there is a setting for two), and a splitter or a lift takes one tile.
+- "Stacks well" and "Stacks poorly" come from shape, and from the game's own descriptions: Crucibles, Kilns, Alembics and Iron Smelters
+  "can only be built on a furnace", and a Stackable Crucible "transfers heat to the device above it".
+- Supports under raised belts are not drawn.
+
 ## Where the data comes from
 The recipes come from a community dataset
 (github.com/alchemyfactorytools/alchemyfactorytools.github.io, which credits starfi5h/AlchemyFactoryCalculator).
-Furnace slots come from the same dataset. Port counts and sizes come from alchemyfactoryrecipes.com. The planner credits all three at the bottom of its controls; keep that credit.
+Furnace slots come from the same dataset. Port counts and sizes come from alchemyfactoryrecipes.com. Machine shapes and port positions come from github.com/PheeZz/alchemy-factory-calculator, which read them from the game's files. That project
+states no licence. The planner credits all four at the bottom of its controls; keep that credit.
 Mick asked on a community Discord, and the owner of the community site and its GitHub project said reuse was fine.
 That was an informal yes, not a written licence.
 None of the recipe, heat or speed numbers have been checked in the game.
@@ -56,7 +66,8 @@ None of the recipe, heat or speed numbers have been checked in the game.
 - Catalysts in the Advanced Athanor, Wagons, Catapults and Cargo Lifts are left out.
 
 ## Files
-`engine.js` does the arithmetic, `diagram.js` draws, `hookups.js` writes the instructions, `app.js` runs the page.
-Tests: `node --test test/engine.test.js`
+`engine.js` does the arithmetic, `diagram.js` draws, `hookups.js` writes the instructions, `sections.js` and `section-view.js` make the
+Sections view, `app.js` runs the page.
+Tests: `node --test test/`
 
 Fonts: Alegreya and Alegreya Sans, SIL Open Font License (see `fonts/`).

@@ -202,5 +202,5 @@
     return `<svg width="${W2}" height="${H}" viewBox="0 0 ${W2} ${H}" role="img" aria-label="${esc(`${plural(s.count, s.machine)} with input belts above and output belts below. The hookups are written out next to this drawing.`)}">${lines}${boxes}${label}${labels}</svg>`;
   }
 
-  window.PlannerDiagram = { flow, station, COLORS, ICONS, icon, esc, num, pct, plural, many, fillText, splitWays };
+  window.PlannerDiagram = { HUES, tone: item => (known(item) ? tone(item) : ''), flow, station, COLORS, ICONS, icon, esc, num, pct, plural, many, fillText, splitWays };
 })();

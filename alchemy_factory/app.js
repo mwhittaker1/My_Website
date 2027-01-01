@@ -1,7 +1,7 @@
 // The page: controls on the left, views on the right. Arithmetic is in engine.js.
 (function () {
   'use strict';
-  const data = window.GAME_DATA, E = window.PlannerEngine.create(data), D = window.PlannerDiagram, T = window.PlannerHookups.create(E);
+  const data = window.GAME_DATA, E = window.PlannerEngine.create(data), D = window.PlannerDiagram, T = window.PlannerHookups.create(E), S = window.PlannerSections.create(E, window.MACHINE_SHAPES), V = window.PlannerSectionView;
   const { icon, esc, num, pct, plural, fillText } = D, $ = id => document.getElementById(id);
   const hosted = !!window.claude || window.self !== window.top;   // previewed inside another page: no downloads or plan links
 
@@ -119,7 +119,7 @@
   function keepFocus(fn) { const id = active(); fn(); if (id && id !== active() && $(id)) $(id).focus(); }
 
   // ---------- right side ----------
-  const TABS = { flow: 'Flow', belts: 'Belts', layout: 'Layout guide', list: 'Build list' };
+  const TABS = { flow: 'Flow', belts: 'Belts', layout: 'Layout guide', sections: 'Sections', list: 'Build list' };
   function drawSummary() {
     const goal = res.targets.map(t => `${num(t.rate)} ${t.item}`).join(', ');
     let h = `<div class="goal">${goal ? esc(goal) + ' per minute' : 'Pick something to make'}</div>`;
@@ -142,9 +142,9 @@
   function drawTabs() { $('tabs').innerHTML = Object.entries(TABS).map(([k, n]) => `<button role="tab" id="tab-${k}" data-tab="${k}" aria-selected="${k === view}" tabindex="${k === view ? 0 : -1}">${n}</button>`).join('');
     const now = pane === 'setup' ? 'setup' : view;
     document.body.dataset.pane = pane;
-    $('phoneBar').innerHTML = [['setup', 'Set up'], ['flow', 'Flow'], ['belts', 'Belts'], ['layout', 'Layout'], ['list', 'List']].map(([k, n]) => `<button id="bar-${k}" data-go="${k}"${k === now ? ' aria-current="page"' : ''}>${n}</button>`).join(''); }
+    $('phoneBar').innerHTML = [['setup', 'Set up'], ['flow', 'Flow'], ['belts', 'Belts'], ['layout', 'Layout'], ['sections', 'Sections'], ['list', 'List']].map(([k, n]) => `<button id="bar-${k}" data-go="${k}"${k === now ? ' aria-current="page"' : ''}>${n}</button>`).join(''); }
 
-  let box = null, boxFor = '', hideLines = store.get('hideLines') === true, itemColors = store.get('itemColors') === true;
+  let box = null, boxFor = '', hideLines = store.get('hideLines') === true, itemColors = store.get('itemColors') === true, beltGap = store.get('beltGap') === 2 ? 2 : 1;
   const colorBox = () => `<label class="tick"><input type="checkbox" id="itemColors"${itemColors ? ' checked' : ''}>Item colors</label>`;
   function drawGraph(el) {
     const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines, itemColors), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
@@ -195,6 +195,11 @@
         <div class="scroll" tabindex="0" aria-label="Drawing of step ${s.no}">${D.station(s, E.isLiquid, phone.matches, itemColors)}</div>${lim ? `<p class="note">${esc(lim)}</p>` : ''}<div class="hook">${half('In', t.ins)}${half('Out', t.outs)}</div>${t.notes.map(n => `<p>${esc(n)}</p>`).join('')}</section>`;
     }).join('')}</div>`;
   }
+  const labelCells = table => { const heads = [...table.querySelectorAll('th')].map(x => x.textContent); table.querySelectorAll('tbody tr').forEach(r => [...r.cells].forEach((c, k) => { c.dataset.l = heads[k]; })); };
+  function drawSections(el) {
+    el.className = ''; el.innerHTML = V.page(res, S, { gap: beltGap, colors: itemColors, colorBox: colorBox() }); labelCells($('stackTable'));
+    el.querySelectorAll('[data-jump]').forEach(a => { a.onclick = e => { e.preventDefault(); $('section' + a.dataset.jump).scrollIntoView(); }; });
+  }
   function drawList(el) {
     el.className = '';
     const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td>${Object.keys(s.outputs).map(icon).join('')}<b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.heater ? `<br>on ${esc(plural(s.heater.count, s.heater.device))}` : ''}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
@@ -208,7 +213,7 @@
       ${small('Heat and fertilizer', `<p>${esc(heatNote())}</p>${tab(['Need', 'Amount', 'Per minute'], `${t.heat ? `<tr><td>Heat</td><td>${num(t.heat / 60)}/s</td><td>${num(t.fuelRate)} ${esc(t.fuel)}</td></tr><tr><td>Furnaces</td><td>${esc(plural(t.heaters, t.heater))}</td><td></td></tr>` : '<tr><td>Heat</td><td>none</td><td></td></tr>'}${t.fertRate ? `<tr><td>Fertilizer</td><td></td><td>${num(t.fertRate)} ${esc(t.fertilizer)}</td></tr>` : ''}${Object.entries(plants).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v} once</td><td></td></tr>`).join('')}`)}`)}
       ${res.spare.length ? small('Left over', tab(['Item', 'Per minute', 'Belts'], res.spare.map(b => `<tr><td>${icon(b.item)}${esc(b.item)}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join(''))) : ''}</div>
       <div><div class="titled"><h3>Hookup steps</h3><button id="copyText">Copy as text</button></div><pre class="steps" id="planText">${esc(T.planText(res, plan.name))}</pre></div></div>`;
-    const heads = [...el.querySelectorAll('.stack th')].map(x => x.textContent); el.querySelectorAll('.stack tbody tr').forEach(r => [...r.cells].forEach((c, k) => { c.dataset.l = heads[k]; }));
+    labelCells(el.querySelector('.stack'));
     $('copyText').onclick = () => copy($('planText').textContent, $('planText'));
   }
   function drawView() {
@@ -218,7 +223,7 @@
     if (phone.matches && pane === 'setup') return;   // drawn when its screen is opened, once it has a size
     const el = $('view'), at = scroller.scrollTop, was = el.dataset.view; el.setAttribute('aria-labelledby', 'tab-' + view);
     if (!res.ok) { el.className = ''; el.innerHTML = `<div class="empty"><p>${plan.targets.length ? 'Fix the note above and the plan appears here.' : `Add a final item ${phone.matches ? 'under Set up' : 'on the left'} and the plan appears here.`}</p></div>`; return; }
-    ({ flow: drawGraph, belts: drawGraph, layout: drawLayout, list: drawList })[view](el);
+    ({ flow: drawGraph, belts: drawGraph, layout: drawLayout, sections: drawSections, list: drawList })[view](el);
     scroller.scrollTop = was === view ? at : 0; shownWidth = innerWidth; el.dataset.view = view;
   }
   function redraw(tag = '') {
@@ -276,7 +281,7 @@
   addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); swap(past, future); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); swap(future, past); } });
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { view = b.dataset.tab; drawView(); $('tab-' + view).focus(); } });
   $('tabs').addEventListener('keydown', e => { const k = Object.keys(TABS), by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (by) { view = k[(k.indexOf(view) + by + k.length) % k.length]; drawView(); $('tab-' + view).focus(); } });
-  $('view').addEventListener('change', e => { if (e.target.id === 'itemColors') { itemColors = e.target.checked; store.set('itemColors', itemColors); drawView(); $('itemColors').focus(); return; } const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
+  $('view').addEventListener('change', e => { if (e.target.id === 'itemColors') { itemColors = e.target.checked; store.set('itemColors', itemColors); drawView(); $('itemColors').focus(); return; } if (e.target.id === 'beltGap') { beltGap = +e.target.value; store.set('beltGap', beltGap); drawView(); $('beltGap').focus(); return; } const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
   // A phone keyboard changes only the height, so redraw only when the width changes.
   addEventListener('resize', () => { if (res && res.ok && innerWidth !== shownWidth) { box = null; drawSummary(); drawView(); } });
   $('phoneBar').addEventListener('click', e => { const k = e.target.dataset.go; if (!k) return; pane = k === 'setup' ? 'setup' : 'view'; if (k !== 'setup') view = k; drawView(); $('bar-' + k).focus(); });
