@@ -23,16 +23,24 @@ Edit that file, change `gameVersion`, and reload. No other file needs to change.
 ## Where the data comes from
 The recipes come from a community dataset
 (github.com/alchemyfactorytools/alchemyfactorytools.github.io, which credits starfi5h/AlchemyFactoryCalculator).
-Port counts and sizes come from alchemyfactoryrecipes.com. The planner credits all three at the bottom of its controls; keep that credit.
+Furnace slots come from the same dataset. Port counts and sizes come from alchemyfactoryrecipes.com. The planner credits all three at the bottom of its controls; keep that credit.
 Mick asked on a community Discord, and the owner of the community site and its GitHub project said reuse was fine.
 That was an informal yes, not a written licence.
-None of the recipe or speed numbers have been checked in the game.
+None of the recipe, heat or speed numbers have been checked in the game.
 
 ## What it assumes
 - A machine can take the same item on two of its belt ports (confirmed in the game).
 - A splitter shares its belt equally, two or three ways, until a branch backs up. Groups of machines on one belt are
   sized 2, 3, 4, 6, 8, 9, 12 and so on, so every machine gets the same share. A few machines may be added for this.
-- Uneven splits that remain are listed as warnings. Fertilizer belts are not planned, so they are not checked.
+- Uneven splits that remain are listed as warnings, fuel and fertilizer belts included.
+- Heated machines stand on Stone Furnaces (9 slots) or Blast Furnaces (42 slots). Each furnace takes fuel on one belt, and an idle
+  furnace burns nothing. Machines are never split across two furnaces. On a Blast Furnace only slots are counted, so check
+  that the shapes fit. Steam Boilers and Steam Heating Pads are left out.
+- No source gives the heating slots of a Cauldron, so the plan puts one on each Stone Furnace.
+- Nurseries take fertilizer on their belt input, and seeds are planted once.
+- "Use material from this build" looks for fuel or fertilizer among what the build makes, up to three steps away. It is marked
+  inefficient when it adds over half again as many machines (and at least 6) or eats over half of its own output, and complex
+  when it needs three new steps or leaves three uneven belts.
 - Every belt carries one item. Where a machine has one belt output for several products, filters sit at the machine.
 - Where a machine has a belt output for each product, each output carries only one of them.
 - Coins travel in stacks of 50.

@@ -10,20 +10,21 @@
 
   // ---------- the flow diagram: raw supplies at the top, finished goods at the bottom ----------
   const W = 216, H = 52, SPACE = 28, LETTER = 6.9;
-  function flow(res, mode) {
+  function flow(res, mode, plain) {             // plain: leave out the fuel and fertilizer lines
     const nodes = [], byStep = new Map(), byKey = new Map();
     const add = n => { n.near = [[], []]; nodes.push(n); return n; };
     for (const s of res.steps) byStep.set(s, add({ kind: 'step', step: s, row: 1 }));
     const nodeOf = end => {
       if (end.kind === 'step') return byStep.get(end.step);
-      const k = [end.kind, end.item, end.kind === 'target' ? res.targets.findIndex(t => t.item === end.item && t.rate === end.rate) : ''].join();
+      const k = [end.kind, end.item, end.use, end.kind === 'target' ? res.targets.findIndex(t => t.item === end.item && t.rate === end.rate) : ''].join();
       if (!byKey.has(k)) byKey.set(k, add({ kind: end.kind, end, row: 0 }));
       return byKey.get(k);
     };
-    const edges = res.flows.map(f => ({ f, a: nodeOf(f.from), b: nodeOf(f.to) }));
+    const serves = f => (f.to.heat ? 'fuel' : f.to.step && f.to.step.fert && f.item === res.cfg.fertilizer ? 'fertilizer' : '');
+    const edges = res.flows.filter(f => !plain || !serves(f)).map(f => ({ f, a: nodeOf(f.from), b: nodeOf(f.to), serves: serves(f) }));
     for (const e of edges) {
       const f = e.f; e.back = !!(e.a.step && e.b.step && e.a.step.no >= e.b.step.no);
-      e.label = [mode !== 'belts' ? `${num(f.rate)}/min` : f.liquid ? 'by pipe' : f.hand ? 'by hand' : `${plural(f.belts, 'belt')}, ${fillText(f.full)}`, f.item];
+      e.label = [mode !== 'belts' ? `${num(f.rate)}/min` : f.liquid ? 'by pipe' : f.hand ? 'by hand' : `${plural(f.belts, 'belt')}, ${fillText(f.full)}`, e.serves === 'fuel' ? `${f.item} (fuel)` : f.item];
       e.slot = Math.max(...e.label.map(l => l.length)) * LETTER + 24;
     }
     for (const s of res.steps) { const n = byStep.get(s); for (const e of edges) if (e.b === n && !e.back && e.a.step) n.row = Math.max(n.row, e.a.row + 1); }
@@ -75,7 +76,7 @@
       const w = strokes > 1 ? 2 : mode === 'belts' ? 2.5 : Math.max(1.5, 7 * Math.sqrt(f.rate / most[f.liquid]));
       const paths = Array.from({ length: strokes }, (_, k) => `<path d="${d((k - (strokes - 1) / 2) * 4)}" stroke-width="${f1(w)}"/>`).join('');
       const tx = e.x2 + 6 + (strokes > 1 ? strokes * 2 : w / 2);
-      return `<g class="edge${f.liquid ? ' pipe' : ''}" data-a="${nodes.indexOf(e.a)}" data-b="${nodes.indexOf(e.b)}">${paths}<path d="M${f1(e.x2 - 6)} ${y2 - 9}L${f1(e.x2)} ${y2 - 1}L${f1(e.x2 + 6)} ${y2 - 9}" stroke-width="2"/><text x="${f1(tx)}" y="${y2 - 26}"><tspan class="v">${esc(e.label[0])}</tspan><tspan x="${f1(tx)}" dy="16">${esc(e.label[1])}</tspan></text></g>`;
+      return `<g class="edge${f.liquid ? ' pipe' : ''}${e.serves ? ' serves' : ''}" data-a="${nodes.indexOf(e.a)}" data-b="${nodes.indexOf(e.b)}">${paths}<path d="M${f1(e.x2 - 6)} ${y2 - 9}L${f1(e.x2)} ${y2 - 1}L${f1(e.x2 + 6)} ${y2 - 9}" stroke-width="2"/><text x="${f1(tx)}" y="${y2 - 26}"><tspan class="v">${esc(e.label[0])}</tspan><tspan x="${f1(tx)}" dy="16">${esc(e.label[1])}</tspan></text></g>`;
     }).join('');
     const boxes = nodes.map((n, i) => {
       let t, s, cls = n.kind, extra = '';
@@ -83,7 +84,7 @@
         const st = n.step; t = `${st.no}. ${st.main}`; if (st.limit) cls += ' slow';
         s = `${plural(st.count, st.machine)}, ${mode === 'belts' && st.fill[st.main] && !st.info.manual ? `${num(st.fill[st.main])} fill a belt` : `${pct(st.use)} busy`}`;
         extra = ` tabindex="0" role="button" data-step="${st.no}" aria-label="${esc(`${t}, ${s}. Open its layout guide`)}"`;
-      } else { t = n.end.item; s = `${num(n.end.rate)}/min ${{ target: 'finished', spare: 'left over', bought: 'to bring in' }[n.kind]}`; }
+      } else { t = n.end.item; s = `${num(n.end.rate)}/min ${{ target: 'finished', spare: 'left over', bought: n.end.use === 'fuel' ? 'fuel to bring in' : 'to bring in' }[n.kind]}`; }
       const squeeze = (l, size) => (l.length * size > W - 20 ? ` textLength="${W - 20}" lengthAdjust="spacingAndGlyphs"` : '');
       return `<g class="node ${cls}" data-n="${i}"${extra}><rect x="${f1(n.x)}" y="${n.y}" width="${f1(n.w)}" height="${H}" rx="6"/><text class="t" x="${f1(mid(n))}" y="${n.y + 22}" text-anchor="middle"${squeeze(t, 8.2)}>${esc(t)}</text><text class="s" x="${f1(mid(n))}" y="${n.y + 41}" text-anchor="middle"${squeeze(s, 6.8)}>${esc(s)}</text></g>`;
     }).join('');
@@ -108,7 +109,10 @@
     const drop = s.node.shared ? 34 : 0;                       // room for a filter under each machine
     // Leave room under each input belt for its splits.
     const tall = ins.map(l => LANE + STEP * (isLiquid(l.item) ? 0 : Math.max(...l.belts.map(b => (b.from > shown ? 0 : splitWays(b.to - b.from + 1).length))))), busy = useOf(s);
-    const boxY = tall.reduce((a, b) => a + b, 0) + 26, boxH = 58, W2 = LEFT + shown * CELL + (more ? 150 : 24), H = boxY + boxH + drop + outs.length * LANE + 30;
+    // Furnaces sit under the machines, and their fuel belt runs below them.
+    const H1 = s.heater, holds = H1 ? H1.holds.filter(h => h.from <= shown) : [], strip = H1 ? 26 : 0, fuelBelts = (H1 && H1.belts) || [];
+    const fuelTall = fuelBelts.length ? LANE + STEP * Math.max(...fuelBelts.map(b => (b.from > holds.length ? 0 : splitWays(b.to - b.from + 1).length))) : 0;
+    const boxY = tall.reduce((a, b) => a + b, 0) + 26, boxB = boxY + 58, boxH = 58 + strip + fuelTall, W2 = LEFT + shown * CELL + (more ? 150 : 24), H = boxY + boxH + drop + outs.length * LANE + 30;
     const cx = m => LEFT + (m - 1) * CELL + (CELL - BOX) / 2, port = (m, k, n) => cx(m) + BOX * (k + 1) / (n + 1);
     let lines = '', labels = '';
     const lane = (l, k, n, y, up) => {
@@ -135,7 +139,7 @@
           const to = Math.min(b.to, shown); lines += thick(Math.max(port(to, k, n), x0 + 24) + (b.to > shown ? CELL / 2 : 0));
           for (let m = b.from; m <= to; m++) {
             const x = port(m, k, n);
-            lines += up ? thin(`M${x} ${y}V${boxY - 2}`) + head(x) : thin(`M${x} ${y}V${boxY + boxH + 2 + drop}`) + `<path d="M${x - 5} ${y - 9}L${x} ${y - 2}L${x + 5} ${y - 9}" fill="none" stroke="${col}" stroke-width="2.5"/>`;
+            lines += up ? thin(`M${x} ${y}V${boxY - 2}`) + head(x) : thin(`M${x} ${y}V${drop ? boxY + boxH + 2 + drop : boxB + strip + 2}`) + `<path d="M${x - 5} ${y - 9}L${x} ${y - 2}L${x + 5} ${y - 9}" fill="none" stroke="${col}" stroke-width="2.5"/>`;
           }
         }
         const text = `${num(b.load)}/min${pipe || b.from === b.to ? '' : `, ${fillText(b.full)}`}`;
@@ -144,9 +148,31 @@
     };
     ins.forEach((l, k) => lane(l, k, ins.length, 20 + tall.slice(0, k).reduce((a, b) => a + b, 0), true));
     outs.forEach((l, k) => lane(l, k, outs.length, boxY + boxH + drop + 32 + (outs.length - 1 - k) * LANE, false));
+    if (fuelBelts.length) {
+      const col = 'var(--fuel)', y = boxY + boxH - 12, at = j => cx(holds[j - 1].from) + 12, top = boxB + strip + 2;
+      const [n1, n2] = narrow ? twoLines(`${H1.item} (fuel)`) : [H1.item, ''];
+      if (narrow) labels += `<text class="name" x="0" y="${y - (n2 ? 10 : 0)}" style="fill:${col};font-size:15px"><tspan>${esc(n1)}</tspan><tspan x="0" dy="15">${esc(n2)}</tspan></text>`;
+      else labels += `<text class="name" x="0" y="${y - 8}" style="fill:${col}">${esc(n1)}</text><text class="dim" x="0" y="${y + 8}">fuel in</text>`;
+      for (const b of fuelBelts) {
+        if (b.from > holds.length) break;
+        const size = b.to - b.from + 1, ways = splitWays(size), x0 = cx(holds[b.from - 1].from) - 8, last = Math.min(b.to, holds.length), thin = d => `<path d="${d}" stroke="${col}" stroke-width="2.5" fill="none"/>`;
+        const mids = (j, n) => (at(j) + at(Math.min(j + n - 1, holds.length))) / 2;
+        const branch = (j, n, depth, yy) => {
+          if (j > holds.length) return;
+          const x = mids(j, n), w = ways[depth];
+          if (!w) { lines += thin(`M${x} ${yy}V${top}M${x - 5} ${top + 8}L${x} ${top}L${x + 5} ${top + 8}`); return; }
+          const part = n / w, y2 = yy - STEP;
+          lines += thin(`M${x} ${yy}V${y2}M${mids(j, part)} ${y2}H${mids(Math.min(j + n - part, last), part)}`) + `<rect x="${x - 5}" y="${y2 - 5}" width="10" height="10" fill="${col}"/>`;
+          for (let q = 0; q < w; q++) branch(j + q * part, part, depth + 1, y2);
+        };
+        lines += `<path d="M${x0} ${y}H${Math.max(mids(b.from, size), x0 + 20)}" stroke="${col}" stroke-width="5" fill="none"/>`; branch(b.from, size, 0, y);
+        labels += `<circle class="badge" cx="${x0}" cy="${y}" r="10"/><text class="bn" x="${x0}" y="${y + 5}" text-anchor="middle">${b.no}</text><text class="lab" x="${Math.max(mids(b.from, size), x0 + 20) + 8}" y="${y + 5}">${num(b.load)}/min${size > 1 ? `, ${fillText(b.full)}` : ''}</text>`;
+      }
+    }
     let boxes = '';
-    for (let m = 1; m <= shown; m++) boxes += `<rect class="m" x="${cx(m)}" y="${boxY}" width="${BOX}" height="${boxH}" rx="5"/><text class="name" x="${cx(m) + BOX / 2}" y="${boxY + 27}" text-anchor="middle">${m}</text><text class="dim" x="${cx(m) + BOX / 2}" y="${boxY + 45}" text-anchor="middle">${pct(busy[m - 1])}</text>`;
-    if (drop) for (let m = 1; m <= shown; m++) boxes += `<path d="M${cx(m) + BOX / 2} ${boxY + boxH}v10" stroke="var(--ink)" stroke-width="5"/><rect class="filter" x="${cx(m)}" y="${boxY + boxH + 10}" width="${BOX}" height="24" rx="4"/><text class="lab" x="${cx(m) + BOX / 2}" y="${boxY + boxH + 27}" text-anchor="middle">filter</text>`;
+    holds.forEach((h, j) => { const x = cx(h.from) - 4, w = cx(Math.min(h.to, shown)) + BOX + 4 - x; boxes += `<rect class="heater" x="${x}" y="${boxB + 3}" width="${w}" height="${strip - 4}" rx="4"/><text class="lab" x="${x + w / 2}" y="${boxB + 19}" text-anchor="middle">furnace ${j + 1}</text>`; });
+    for (let m = 1; m <= shown; m++) boxes += `<rect class="m" x="${cx(m)}" y="${boxY}" width="${BOX}" height="58" rx="5"/><text class="name" x="${cx(m) + BOX / 2}" y="${boxY + 27}" text-anchor="middle">${m}</text><text class="dim" x="${cx(m) + BOX / 2}" y="${boxY + 45}" text-anchor="middle">${pct(busy[m - 1])}</text>`;
+    if (drop) for (let m = 1; m <= shown; m++) boxes += `<path d="M${cx(m) + BOX / 2} ${boxB + strip}V${boxY + boxH + 10}" stroke="var(--ink)" stroke-width="5"/><rect class="filter" x="${cx(m)}" y="${boxY + boxH + 10}" width="${BOX}" height="24" rx="4"/><text class="lab" x="${cx(m) + BOX / 2}" y="${boxY + boxH + 27}" text-anchor="middle">filter</text>`;
     if (more) boxes = `<rect x="${LEFT + shown * CELL + 4}" y="0" width="150" height="${H}" fill="var(--bg)"/>` + boxes + `<text class="name" x="${LEFT + shown * CELL + 14}" y="${boxY + 27}">and ${more.toLocaleString('en-US')} more</text><text class="dim" x="${LEFT + shown * CELL + 14}" y="${boxY + 45}">in the same pattern</text>`;
     const [m1, m2] = narrow && s.machine.length > 11 ? twoLines(s.machine) : [s.machine, ''];
     const label = narrow ? `<text class="name" x="0" y="${boxY + (m2 ? 18 : 27)}" style="font-size:15px"><tspan>${esc(m1)}</tspan><tspan x="0" dy="16">${esc(m2)}</tspan></text><text class="dim" x="0" y="${boxY + (m2 ? 51 : 45)}">${s.count.toLocaleString('en-US')} in a row</text>`

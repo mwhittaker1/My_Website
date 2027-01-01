@@ -1,6 +1,7 @@
 // Everything the planner knows about the game. Edit this file to update it; no other file holds game numbers.
 // Recipes: "in" and "out" are items per batch, "time" is seconds per batch at 100% speed, heat is per second.
 // Machines: beltIn, beltOut, pipeIn and pipeOut are port counts.
+// Heaters: "slots" is how much machine a furnace can carry. Each heated machine takes its own "heatSlots".
 // These are community figures and have not been checked in the game.
 window.GAME_DATA = {
   "format": 1,
@@ -10,6 +11,7 @@ window.GAME_DATA = {
   "credits": [["alchemyfactoryrecipes.com", "https://alchemyfactoryrecipes.com"], ["the alchemyfactorytools project on GitHub", "https://github.com/alchemyfactorytools/alchemyfactorytools.github.io"], ["starfi5h's AlchemyFactoryCalculator, which that project builds on", "https://github.com/starfi5h/AlchemyFactoryCalculator"]],
   "formulas": {"belt": {"base": 60, "perLevel": 15, "cap": 12, "after": 3}, "speed": {"base": 1, "perLevel": 0.25, "cap": 12, "after": 0.05}, "fuelPerLevel": 0.1, "fertPerLevel": 0.1, "alchemy": [[2, 0.06], [8, 0.08], [999, 0.1]]},
   "upgrades": {"Grinder": "Enhanced Grinder", "Crucible": "Stackable Crucible", "Extractor": "Thermal Extractor"},
+  "heaters": {"Stone Furnace": {"slots": 9, "beltIn": 1, "size": "3×3×3", "tier": 3}, "Blast Furnace": {"slots": 42, "beltIn": 1, "size": "7×6×3", "tier": 4}},
   "supplied": ["Copper Coin", "Silver Coin", "Gold Coin"],
   "defaults": {"Coke": "Coke Alt", "Salt": "Salt", "Gentian": "Gentian Dual", "Gentian Nectar": "Gentian Dual", "World Tree Leaf": "World Tree Mini", "World Tree Core": "World Tree Dual", "Oblivion Essence": "Oblivion Essence (Limestone)", "Copper Powder": "Copper Powder", "Impure Copper Powder": "Copper Powder", "Silver Powder": "Silver Powder", "Crude Silver Powder": "Silver Powder", "Gold Dust": "Gold Dust", "Crude Gold Dust": "Gold Dust", "Pure Gold Dust": "Pure Gold Dust", "Malachite": "Malachite", "Crude Shard": "Crude Shard", "Iron Ingot": "Iron Ingot", "Steel Ingot": "Steel Ingot", "Impure Silver Powder": "Impure Silver Powder", "Impure Gold Dust": "Impure Gold Dust", "Marble": "Obsidian", "Unstable Catalyst": "Unstable Catalyst", "Shattered Crystal": "Shattered Crystal", "Coal": "Coal"},
   "items": {
@@ -184,7 +186,7 @@ window.GAME_DATA = {
     "Thermal Extractor": {"beltIn": 1, "beltOut": 0, "pipeIn": 0, "pipeOut": 1, "size": "2×1×2", "tier": 7, "heatSlots": 1, "heat": 80, "alchemyYield": true},
     "Refiner": {"beltIn": 2, "beltOut": 1, "pipeIn": 0, "pipeOut": 0, "size": "2×2×1", "tier": 6},
     "Paradox Crucible": {"beltIn": 1, "beltOut": 1, "pipeIn": 0, "pipeOut": 0, "size": "3×3×3", "tier": 7, "heatSlots": 9, "heat": 1200},
-    "Cauldron": {"beltIn": 3, "beltOut": 1, "pipeIn": 0, "pipeOut": 0, "size": "3×3×2", "tier": 6},
+    "Cauldron": {"beltIn": 3, "beltOut": 1, "pipeIn": 0, "pipeOut": 0, "size": "3×3×2", "tier": 6, "heatSlots": 9, "heatGuess": true},
     "Processor": {"beltIn": 1, "beltOut": 1, "pipeIn": 0, "pipeOut": 0, "size": "2×2×2", "tier": 2},
     "Blender": {"beltIn": 1, "beltOut": 1, "pipeIn": 1, "pipeOut": 1, "size": "2×1×2", "tier": 4},
     "Kiln": {"beltIn": 1, "beltOut": 1, "pipeIn": 0, "pipeOut": 0, "size": "3×3×3", "tier": 4, "heatSlots": 6, "heat": 15},

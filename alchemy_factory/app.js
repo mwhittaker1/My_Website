@@ -10,6 +10,8 @@
   const makeable = Object.keys(E.makers).filter(i => !data.supplied.includes(i));
   const fuels = Object.keys(data.items).filter(i => data.items[i].heat), ferts = Object.keys(data.items).filter(i => data.items[i].nutrient);
   const START = { name: 'Brick and glass', targets: [{ item: 'Brick', mode: 'machines', value: 2 }, { item: 'Glass', mode: 'rate', value: 10 }] };
+  const SOURCES = { build: 'Use material from this build', make: 'Make it here', bring: 'Bring it in', off: 'Show totals only' };
+  const from = v => (own(SOURCES, v) ? v : 'bring');
   // Plans can arrive from a link or a file, so keep only what we recognise.
   function clean(p) {
     p = p && typeof p === 'object' ? p : {};
@@ -17,6 +19,7 @@
     const lvl = v => Math.round(n(v, 0, 400, 0)), out = {
       v: 1, game: String(p.game || data.gameVersion).slice(0, 20), name: String(p.name || 'My plan').slice(0, 80), targets: [], recipes: {}, supplied: {}, done: {},
       settings: { beltLevel: lvl(s.beltLevel), speedLevel: lvl(s.speedLevel), beltCustom: n(s.beltCustom, 0, 1e5, 0), speedCustom: n(s.speedCustom, 0, 1e5, 0), alchemyLevel: lvl(s.alchemyLevel), fuelLevel: lvl(s.fuelLevel), fertLevel: lvl(s.fertLevel),
+        fuelFrom: from(s.fuelFrom), fertFrom: from(s.fertFrom), fuelPick: fuels.includes(s.fuelPick) ? s.fuelPick : '', fertPick: ferts.includes(s.fertPick) ? s.fertPick : '', heater: own(data.heaters, s.heater) ? s.heater : Object.keys(data.heaters)[0],
         thermalBonus: n(s.thermalBonus, 100, 300, 100), fuel: fuels.includes(s.fuel) ? s.fuel : 'Charcoal Powder', fertilizer: ferts.includes(s.fertilizer) ? s.fertilizer : 'Basic Fertilizer', evenSplits: s.evenSplits === 0 ? 0 : 1, upgrades: {} },
     };
     for (const u of Object.values(data.upgrades)) if (s.upgrades && s.upgrades[u]) out.settings.upgrades[u] = 1;
@@ -72,22 +75,38 @@
   function drawOptions() {
     const s = plan.settings, lvl = (k, name) => `<label class="two"><span>${name}</span><input id="${k}" data-s="${k}" type="number" inputmode="decimal" min="0" max="400" value="${s[k]}"></label>`;
     $('options').innerHTML = Object.entries(data.upgrades).map(([a, b]) => `<label class="check"><input type="checkbox" id="up${esc(b.replace(/ /g, ''))}" data-up="${esc(b)}"${s.upgrades[b] ? ' checked' : ''}>Use ${esc(b)}s instead of ${esc(a)}s</label>`).join('') +
-      lvl('alchemyLevel', 'Alchemy Skill level (extractor and alembic yield)') + (s.upgrades['Thermal Extractor'] ? `<label class="two"><span>Thermal Extractor height yield, 100 to 300%</span><input id="thermalBonus" data-s="thermalBonus" type="number" inputmode="decimal" min="100" max="300" value="${s.thermalBonus}"></label>` : '') +
-      `<div class="two"><label>Fuel<select id="fuel" data-s="fuel">${options(fuels, s.fuel)}</select></label><label>Fuel level<input id="fuelLevel" data-s="fuelLevel" type="number" inputmode="decimal" min="0" max="400" value="${s.fuelLevel}"></label></div>
-       <div class="two"><label>Fertilizer<select id="fertilizer" data-s="fertilizer">${options(ferts, s.fertilizer)}</select></label><label>Fert. level<input id="fertLevel" data-s="fertLevel" type="number" inputmode="decimal" min="0" max="400" value="${s.fertLevel}"></label></div>`;
+      lvl('alchemyLevel', 'Alchemy Skill level (extractor and alembic yield)') + (s.upgrades['Thermal Extractor'] ? `<label class="two"><span>Thermal Extractor height yield, 100 to 300%</span><input id="thermalBonus" data-s="thermalBonus" type="number" inputmode="decimal" min="100" max="300" value="${s.thermalBonus}"></label>` : '');
+  }
+  // Fuel and fertilizer: where each comes from, and whether that is worth it.
+  function supportSay(role) {
+    if (!res.ok) return '';
+    if (!(role === 'fuel' ? res.totals.heat : res.totals.fertRate)) return `<p class="hint">Nothing in this plan needs ${role === 'fuel' ? 'fuel' : 'fertilizer'}.</p>`;
+    const t = T.supportText(res.support[role]); return t.text ? `<p class="verdict ${t.level}"><b>${t.word}.</b> ${esc(t.text)}</p>` : '';
+  }
+  function drawSupport() {
+    const s = plan.settings, lvl = (k, name) => `<label class="two"><span>${name}</span><input id="${k}" data-s="${k}" type="number" inputmode="decimal" min="0" max="400" value="${s[k]}"></label>`;
+    const one = (role, name, list, item, source, pick) => {
+      const sup = res.support[role], mode = s[source], auto = sup.options[0];
+      const label = o => `${o.item}, ${o.added ? `about ${plural(o.added, 'more machine')}` : 'no extra machines'}${o.fresh.length ? `, ${plural(o.fresh.length, 'new step')}` : ''}`;
+      const chooser = mode === 'build' && auto ? `<label>${name} to use<select id="${pick}" data-s="${pick}"><option value="">Best fit: ${esc(label(auto))}</option>${sup.options.map(o => `<option value="${esc(o.item)}"${o.item === s[pick] ? ' selected' : ''}>${esc(label(o))}</option>`).join('')}</select></label>`
+        : `<label>${mode === 'build' ? `${name} to bring in if the build has none` : name}<select id="${item}" data-s="${item}">${options(list, s[item])}</select></label>`;
+      return `<div class="support"><label>${name} source<select id="${source}" data-s="${source}">${Object.entries(SOURCES).map(([k, n]) => `<option value="${k}"${k === mode ? ' selected' : ''}>${n}</option>`).join('')}</select></label>${chooser}<div id="${role}Say">${supportSay(role)}</div></div>`;
+    };
+    $('support').innerHTML = one('fuel', 'Fuel', fuels, 'fuel', 'fuelFrom', 'fuelPick') + `<label>Furnace<select id="heater" data-s="heater">${options(Object.keys(data.heaters), s.heater)}</select></label>` + lvl('fuelLevel', 'Fuel Efficiency level')
+      + one('fert', 'Fertilizer', ferts, 'fertilizer', 'fertFrom', 'fertPick') + lvl('fertLevel', 'Fertilizer Efficiency level');
   }
   const needsFilter = r => !data.machines[r.machine].manual && Object.keys(r.out).filter(i => !E.isLiquid(i)).length > data.machines[r.machine].beltOut;
   const recipeName = (r, item) => `${r.machine}: ${Object.entries(r.in).map(([i, q]) => `${num(q)} ${i}`).join(' + ') || r.plant || 'fertilizer only'} for ${num(r.out[item])}${needsFilter(r) ? ' (needs filters)' : ''}`;
   function drawRecipes() {
     const finals = new Set(plan.targets.map(t => t.item)), items = new Set();
-    for (const s of res.steps) for (const i of Object.keys(s.inputs)) items.add(i);
+    for (const s of res.steps) for (const i of Object.keys(s.node.all)) items.add(i);
     for (const s of res.steps) if (s.main) items.add(s.main);
     for (const i in plan.supplied) if (plan.supplied[i]) items.add(i);
     for (const i in plan.recipes) items.add(i);
     for (const i of finals) items.add(i);
     const cfg = res.cfg;
     $('recipes').innerHTML = [...items].filter(i => E.makers[i]).sort().map(i => {
-      const list = E.makers[i], sup = E.isSupplied(i, plan), cur = E.recipeFor(i, plan, cfg), b = res.bought.find(x => x.item === i), id = 'r' + Object.keys(data.items).indexOf(i);
+      const list = E.makers[i], sup = E.isSupplied(i, plan), cur = E.recipeFor(i, plan, cfg), b = res.bought.find(x => x.item === i && !x.use), id = 'r' + Object.keys(data.items).indexOf(i);
       return `<div class="recipe"><label class="check"><input type="checkbox" id="${id}s" data-sup="${esc(i)}"${sup ? ' checked' : ''}>${esc(i)}</label><small>${sup ? (b ? num(b.rate) + '/min in' : 'supplied') : list.length > 1 ? list.length + ' recipes' : ''}</small>
         ${!sup && list.length > 1 ? `<select id="${id}r" data-recipe="${esc(i)}" aria-label="Recipe for ${esc(i)}">${list.map(r => `<option value="${esc(r.id)}"${r === cur ? ' selected' : ''}>${esc(recipeName(r, i))}</option>`).join('')}</select>` : ''}</div>`;
     }).join('');
@@ -108,15 +127,16 @@
       const b = res.bottleneck, names = b.steps.map(s => s.main), few = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : T.list(names);
       const all = b.steps.length === res.steps.length, hot = b.use > 0.9995;
       const say = `${hot ? 'Already at full speed' : `Runs out first, with room for ${Math.floor((b.headroom - 1) * 100 + .5)}% more output`}. ${all ? 'Every step is equally busy, so growing means adding to all of them.' : `One more machine on ${b.steps.length === 1 ? 'it' : 'each'} would allow ${Math.max(1, Math.floor((b.next - 1) * 100 + .5))}% more than planned.`}`;
-      h += `<div class="facts"><span><b>${res.totals.machines.toLocaleString('en-US')}</b> machines in ${plural(res.steps.length, 'step')}</span><span>Belts <b>${num(res.cfg.belt)}/min</b></span><span>Machines <b>${num(res.cfg.speed * 100)}%</b></span></div><div class="facts limit"><span>Bottleneck: <b>${esc(few)}</b>. ${say}</span></div>`;
+      h += `<div class="facts"><span><b>${res.totals.machines.toLocaleString('en-US')}</b> machines in ${plural(res.steps.length, 'step')}</span>${res.totals.heaters ? `<span><b>${res.totals.heaters.toLocaleString('en-US')}</b> ${esc(plural(res.totals.heaters, res.totals.heater).replace(/^\S+ /, ''))}</span>` : ''}${res.cfg.planFuel && res.totals.heat ? `<span>Fuel <b>${num(res.totals.fuelRate)} ${esc(res.cfg.fuel)}/min</b></span>` : ''}${res.cfg.planFert && res.totals.fertRate ? `<span>Fertilizer <b>${num(res.totals.fertRate)} ${esc(res.cfg.fertilizer)}/min</b></span>` : ''}<span>Belts <b>${num(res.cfg.belt)}/min</b></span><span>Machines <b>${num(res.cfg.speed * 100)}%</b></span></div><div class="facts limit"><span>Bottleneck: <b>${esc(few)}</b>. ${say}</span></div>`;
     }
     const warn = [...res.errors];
     if (plan.game !== data.gameVersion) warn.push(`This plan was made for game version ${plan.game}. The recipes here are for ${data.gameVersion}, so check the numbers.`);
     const slow = res.steps.filter(s => s.limit).map(s => `${s.no}. ${s.main}: ${T.limitText(s, res.cfg)}`), split = res.steps.filter(s => s.node.shared).map(s => `${s.no}. ${T.list(s.node.shared)}: ${T.sharedText(s)}`), spare = res.spare.map(x => `${num(x.rate)} ${x.item}/min is left over. Store or sell it, or its machine will back up and stop.`);
     const uneven = res.ok ? T.unevenTexts(res) : [];
-    const all = [...warn, ...uneven, ...slow, ...split, ...spare];
+    const costly = res.ok ? Object.values(res.support).map(x => [x, T.supportText(x)]).filter(x => x[1].level === 'bad') : [];
+    const all = [...warn, ...costly.map(([x, t]) => `${x.role === 'fuel' ? 'Fuel' : 'Fertilizer'} from ${SOURCES[x.asked] === SOURCES.build ? 'this build' : 'its own line'}: ${t.word.toLowerCase()}. ${t.text}`), ...uneven, ...slow, ...split, ...spare];
     const open = $('warnBody') ? $('warnBody').parentNode.open : false;
-    if (all.length) h += `<details class="warn"${warn.length || open || (all.length < 3 && !phone.matches) ? ' open' : ''}><summary>${warn.length ? 'Needs attention' : [uneven.length ? `Uneven splits after ${plural(uneven.length, 'step')}` : '', slow.length ? `${uneven.length ? 'b' : 'B'}elts hold back ${plural(slow.length, 'step')}` : '', split.length ? `${plural(split.length, 'step')} ${split.length === 1 ? 'needs' : 'need'} filters` : '', spare.length ? plural(spare.length, 'leftover by-product') : ''].filter(Boolean).join(', ')}</summary><ul id="warnBody">${all.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>`;
+    if (all.length) h += `<details class="warn"${warn.length || open || (all.length < 3 && !phone.matches) ? ' open' : ''}><summary>${warn.length ? 'Needs attention' : [...costly.map(([x, t]) => `${x.role === 'fuel' ? 'Fuel' : 'Fertilizer'} line: ${t.word.toLowerCase()}`), uneven.length ? `Uneven splits after ${plural(uneven.length, 'step')}` : '', slow.length ? `${uneven.length ? 'b' : 'B'}elts hold back ${plural(slow.length, 'step')}` : '', split.length ? `${plural(split.length, 'step')} ${split.length === 1 ? 'needs' : 'need'} filters` : '', spare.length ? plural(spare.length, 'leftover by-product') : ''].filter(Boolean).map((x, k) => (k ? x[0].toLowerCase() + x.slice(1) : x)).join(', ')}</summary><ul id="warnBody">${all.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>`;
     $('summary').innerHTML = h;
   }
   function drawTabs() { $('tabs').innerHTML = Object.entries(TABS).map(([k, n]) => `<button role="tab" id="tab-${k}" data-tab="${k}" aria-selected="${k === view}" tabindex="${k === view ? 0 : -1}">${n}</button>`).join('');
@@ -124,11 +144,12 @@
     document.body.dataset.pane = pane;
     $('phoneBar').innerHTML = [['setup', 'Set up'], ['flow', 'Flow'], ['belts', 'Belts'], ['layout', 'Layout'], ['list', 'List']].map(([k, n]) => `<button id="bar-${k}" data-go="${k}"${k === now ? ' aria-current="page"' : ''}>${n}</button>`).join(''); }
 
-  let box = null, boxFor = '';
+  let box = null, boxFor = '', hideLines = store.get('hideLines') === true;
   function drawGraph(el) {
-    const g = D.flow(res, view), key = res.steps.map(s => s.id).join() + res.targets.length;
+    const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
     el.className = 'canvas';
-    el.innerHTML = `<svg id="graph" role="group" aria-label="Production flow">${g.svg}</svg><div class="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div><div class="key">${view === 'flow' ? 'Thicker lines carry more.' : 'Belts needed for each flow, and how full they are.'} ${phone.matches ? 'Tap a step for its layout. Pinch to zoom.' : 'Click a step for its layout. Drag or scroll to move, Ctrl+scroll to zoom.'}</div>`;
+    el.innerHTML = `<svg id="graph" role="group" aria-label="Production flow">${g.svg}</svg><div class="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div>${has ? `<label class="lines"><input type="checkbox" id="showLines"${hideLines ? '' : ' checked'}>Fuel and fertilizer lines</label>` : ''}<div class="key">${view === 'flow' ? 'Thicker lines carry more.' : 'Belts needed for each flow, and how full they are.'} ${phone.matches ? 'Tap a step for its layout. Pinch to zoom.' : 'Click a step for its layout. Drag or scroll to move, Ctrl+scroll to zoom.'}</div>`;
+    if (has) $('showLines').onchange = e => { hideLines = !e.target.checked; store.set('hideLines', hideLines); drawView(); $('showLines').focus(); };
     const svg = $('graph'), set = () => svg.setAttribute('viewBox', box.join(' '));
     const ratio = () => svg.clientWidth / Math.max(1, svg.clientHeight);
     const frame = all => {          // show everything if it stays readable, otherwise start at the top and scroll
@@ -175,14 +196,15 @@
   }
   function drawList(el) {
     el.className = '';
-    const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td><b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
+    const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td><b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.heater ? `<br>on ${esc(plural(s.heater.count, s.heater.device))}` : ''}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
       <td>${Object.entries(s.outputs).map(([i, v]) => num(v)).join(' + ')}</td><td>${Object.keys(s.outputs).map(i => E.isLiquid(i) ? 'pipe' : s.info.manual ? 'by hand' : Math.max(1, Math.ceil(s.outputs[i] / res.cfg.belt / E.perSlot(i) - 1e-6)).toLocaleString('en-US')).join(' + ')}</td><td>${Object.keys(s.outputs).map(i => (s.fill[i] && !s.info.manual ? num(s.fill[i]) : 'n/a')).join(' + ')}</td></tr>`).join('');
     const t = res.totals, small = (h, body) => `<div><h3>${h}</h3>${body}</div>`, tab = (heads, r) => `<table class="simple"><thead><tr>${heads.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${r}</tbody></table>`;
     const belts = (i, v) => (E.isLiquid(i) ? 'pipe' : Math.max(1, Math.ceil(v / res.cfg.belt / E.perSlot(i) - 1e-6)).toLocaleString('en-US'));
+    const heatNote = () => ['fuel', 'fert'].filter(r => (r === 'fuel' ? t.heat : t.fertRate)).map(r => { const u = res.support[r], w = r === 'fuel' ? 'Fuel' : 'Fertilizer'; return u.from === 'off' ? `${w} is a total only, with no belts planned.` : u.cost ? `${w} is made in this plan.` : `${w} is brought in.`; }).join(' ');
     const plants = {}; for (const p of t.plants) plants[p.seed] = (plants[p.seed] || 0) + p.count;
     el.innerHTML = `<div class="guide"><div><h3>What to build</h3><div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>Makes</th><th>Machines</th><th>Busy</th><th>Output/min</th><th>Belts to carry it</th><th>Machines to fill a belt</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-      <div class="halves">${small('Bring in', res.bought.length ? tab(['Item', 'Per minute', 'Belts'], res.bought.map(b => `<tr><td>${esc(b.item)}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join('')) : '<p>Nothing.</p>')}
-      ${small('Heat and fertilizer', `<p>These are totals only. The plan does not include machines to make them.</p>${tab(['Need', 'Amount', 'Per minute'], `${t.heat ? `<tr><td>Heat</td><td>${num(t.heat / 60)}/s</td><td>${num(t.fuelRate)} ${esc(t.fuel)}</td></tr><tr><td>Heating slots</td><td>${t.slots}</td><td>${plural(Math.ceil(t.slots / 9), 'Stone Furnace')} at least</td></tr>` : '<tr><td>Heat</td><td>none</td><td></td></tr>'}${t.fertRate ? `<tr><td>Fertilizer</td><td></td><td>${num(t.fertRate)} ${esc(t.fertilizer)}</td></tr>` : ''}${Object.entries(plants).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v} once</td><td></td></tr>`).join('')}`)}`)}
+      <div class="halves">${small('Bring in', res.bought.length ? tab(['Item', 'Per minute', 'Belts'], res.bought.map(b => `<tr><td>${esc(b.item)}${b.use === 'fuel' ? ' (fuel)' : ''}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join('')) : '<p>Nothing.</p>')}
+      ${small('Heat and fertilizer', `<p>${esc(heatNote())}</p>${tab(['Need', 'Amount', 'Per minute'], `${t.heat ? `<tr><td>Heat</td><td>${num(t.heat / 60)}/s</td><td>${num(t.fuelRate)} ${esc(t.fuel)}</td></tr><tr><td>Furnaces</td><td>${esc(plural(t.heaters, t.heater))}</td><td></td></tr>` : '<tr><td>Heat</td><td>none</td><td></td></tr>'}${t.fertRate ? `<tr><td>Fertilizer</td><td></td><td>${num(t.fertRate)} ${esc(t.fertilizer)}</td></tr>` : ''}${Object.entries(plants).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v} once</td><td></td></tr>`).join('')}`)}`)}
       ${res.spare.length ? small('Left over', tab(['Item', 'Per minute', 'Belts'], res.spare.map(b => `<tr><td>${esc(b.item)}</td><td>${num(b.rate)}</td><td>${belts(b.item, b.rate)}</td></tr>`).join(''))) : ''}</div>
       <div><div class="titled"><h3>Hookup steps</h3><button id="copyText">Copy as text</button></div><pre class="steps" id="planText">${esc(T.planText(res, plan.name))}</pre></div></div>`;
     const heads = [...el.querySelectorAll('.stack th')].map(x => x.textContent); el.querySelectorAll('.stack tbody tr').forEach(r => [...r.cells].forEach((c, k) => { c.dataset.l = heads[k]; }));
@@ -202,7 +224,9 @@
     for (const t of plan.targets) if (t.mode === 'input') { const ins = E.inputsOf(t.item, plan); if (!ins.includes(t.input)) t.input = ins[0] || ''; }
     res = E.solve(plan); store.set('draft', plan);
     keepFocus(() => {
-      if (!tag.startsWith('num')) { drawTargets(); drawSpeeds(); drawOptions(); }
+      if (!tag.startsWith('num')) { drawTargets(); drawSpeeds(); drawOptions(); drawSupport(); }
+      else if (active() !== 'fuelLevel' && active() !== 'fertLevel') drawSupport();
+      else for (const role of ['fuel', 'fert']) $(role + 'Say').innerHTML = supportSay(role);   // leave the box being typed in alone
       if (tag !== 'name') { drawRecipes(); drawSummary(); drawView(); }
       $('beltRead').textContent = num(res.cfg.belt) + '/min'; $('speedRead').textContent = num(res.cfg.speed * 100) + '%';
       if (tag !== 'name') $('planName').value = plan.name;
@@ -227,6 +251,7 @@
   });
   panel.addEventListener('change', e => {
     const d = e.target.dataset, v = e.target.value;
+    if (e.target.id === 'fuelLevel' || e.target.id === 'fertLevel') return setTimeout(() => keepFocus(drawSupport));
     if (e.target.type === 'number' || e.target.id === 'planName') return;
     if (d.t) change(p => { const t = p.targets[d.t]; if (d.f === 'mode' && t.mode !== v) t.value = { rate: 10, machines: 1, input: 1 }[v]; t[d.f] = v; });
     else if (d.s) change(p => { p.settings[d.s] = v; });
