@@ -1,0 +1,46 @@
+# Alchemy Factory planner
+
+Plans a factory for one or more final items: machine counts, belts, and which belt goes where.
+
+## Open it
+Double-click `index.html`. It needs no install, account or internet connection.
+
+## Put it on a website
+Upload this whole folder and link to its `index.html`. Any host that serves plain files works.
+The live copy is the `alchemy_factory` folder of the mwhittaker1/my_website repository, at mickeywhittaker.com/alchemy_factory/.
+
+## Use it on a phone
+Open it from your website. The page switches to a phone layout on narrow screens. A phone usually can't open the unzipped folder.
+
+## Share it
+Send the zip, or a link to your website. To share one plan, use "Share or open" in the planner.
+Plans are saved in each person's own browser, so changes are shared by sending a new link or file.
+
+## Update the game data
+Everything about the game is in `data/game-data.js`: recipes, machines, ports, belt and speed formulas.
+Edit that file, change `gameVersion`, and reload. No other file needs to change.
+
+## Where the data comes from
+The recipes come from a community dataset
+(github.com/alchemyfactorytools/alchemyfactorytools.github.io, which credits starfi5h/AlchemyFactoryCalculator).
+Port counts and sizes come from alchemyfactoryrecipes.com. The planner credits all three at the bottom of its controls; keep that credit.
+Mick asked on a community Discord, and the owner of the community site and its GitHub project said reuse was fine.
+That was an informal yes, not a written licence.
+None of the recipe or speed numbers have been checked in the game.
+
+## What it assumes
+- A machine can take the same item on two of its belt ports (confirmed in the game).
+- A splitter shares its belt equally, two or three ways, until a branch backs up. Groups of machines on one belt are
+  sized 2, 3, 4, 6, 8, 9, 12 and so on, so every machine gets the same share. A few machines may be added for this.
+- Uneven splits that remain are listed as warnings. Fertilizer belts are not planned, so they are not checked.
+- Every belt carries one item. Where a machine has one belt output for several products, filters sit at the machine.
+- Where a machine has a belt output for each product, each output carries only one of them.
+- Coins travel in stacks of 50.
+- By-products are used up before anything new is made.
+- Catalysts in the Advanced Athanor, Wagons, Catapults and Cargo Lifts are left out.
+
+## Files
+`engine.js` does the arithmetic, `diagram.js` draws, `hookups.js` writes the instructions, `app.js` runs the page.
+Tests: `node --test test/engine.test.js`
+
+Fonts: Alegreya and Alegreya Sans, SIL Open Font License (see `fonts/`).
