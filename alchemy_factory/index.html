@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alchemy Factory planner</title>
+<meta name="claude:search" content="A production planner and layout guide for the game Alchemy Factory. Pick one or more final items, set belt and machine speed, and read off machine counts, belts and hookup steps. Works on phones and PCs. Shows a flow diagram, belt counts, machine-by-machine belt drawings and a build list. A factory calculator or ratio calculator.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>Alchemy Factory planner</h1>
+    <label class="wide">Plan name<input id="planName" maxlength="80" autocomplete="off"></label>
+    <div class="row">
+      <button id="save">Save</button><button id="share">Share or open</button>
+      <button id="undo" aria-label="Undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" aria-label="Redo" title="Redo (Ctrl+Y)">Redo</button>
+    </div>
+    <div class="row" id="savedRow"></div>
+  </header>
+  <section><h2>Final items</h2><div id="targets"></div><button id="addTarget">Add a final item</button></section>
+  <section><h2>Speeds</h2><div id="speeds"></div><div id="evenRow"></div></section>
+  <section><h2>Recipes and supplies</h2><p class="hint">Tick an item to bring it in from outside this build.</p><div id="recipes"></div></section>
+  <section><details id="more"><summary>Machine types, heat and fertilizer</summary><div id="options"></div></details></section>
+  <footer id="about"></footer>
+</aside>
+<main>
+  <div id="summary" aria-live="polite"></div>
+  <nav id="tabs" role="tablist" aria-label="Views"></nav>
+  <div id="view" role="tabpanel"></div>
+</main>
+<nav id="phoneBar" aria-label="Screens"></nav>
+<dialog id="shareBox" aria-labelledby="shareTitle">
+  <h2 id="shareTitle">Share this plan</h2>
+  <p id="shareHint"></p>
+  <textarea id="shareText" readonly rows="4" aria-label="Plan link or code"></textarea>
+  <div class="row"><button id="shareCopy">Copy</button><button id="shareFile">Download as a file</button></div>
+  <h2>Open a plan</h2>
+  <label class="wide">Paste a link or plan code<textarea id="openText" rows="3"></textarea></label>
+  <div class="row"><button id="openGo">Open pasted plan</button><label class="file">Choose a plan file<input id="openFile" type="file" accept=".json,application/json"></label></div>
+  <p id="openError" class="bad" role="alert"></p>
+  <div class="row end"><button id="shareClose">Close</button></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script src="data/game-data.js"></script>
+<script src="engine.js"></script>
+<script src="diagram.js"></script>
+<script src="hookups.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
