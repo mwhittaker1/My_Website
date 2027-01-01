@@ -17,7 +17,7 @@
     p = p && typeof p === 'object' ? p : {};
     const n = (v, lo, hi, or) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, +v)) : or), s = p.settings && typeof p.settings === 'object' ? p.settings : {};
     const lvl = v => Math.round(n(v, 0, 400, 0)), out = {
-      v: 1, game: String(p.game || data.gameVersion).slice(0, 20), name: String(p.name || 'My plan').slice(0, 80), targets: [], recipes: {}, supplied: {}, done: {},
+      v: 1, game: String(p.game || data.gameVersion).slice(0, 20), name: String(p.name || 'My plan').slice(0, 80), targets: [], recipes: {}, supplied: {}, done: {}, efficient: {},
       settings: { beltLevel: lvl(s.beltLevel), speedLevel: lvl(s.speedLevel), beltCustom: n(s.beltCustom, 0, 1e5, 0), speedCustom: n(s.speedCustom, 0, 1e5, 0), alchemyLevel: lvl(s.alchemyLevel), fuelLevel: lvl(s.fuelLevel), fertLevel: lvl(s.fertLevel),
         fuelFrom: from(s.fuelFrom), fertFrom: from(s.fertFrom), fuelPick: fuels.includes(s.fuelPick) ? s.fuelPick : '', fertPick: ferts.includes(s.fertPick) ? s.fertPick : '', heater: own(data.heaters, s.heater) ? s.heater : Object.keys(data.heaters)[0],
         thermalBonus: n(s.thermalBonus, 100, 300, 100), fuel: fuels.includes(s.fuel) ? s.fuel : 'Charcoal Powder', fertilizer: ferts.includes(s.fertilizer) ? s.fertilizer : 'Basic Fertilizer', evenSplits: s.evenSplits === 0 ? 0 : 1, upgrades: {} },
@@ -26,6 +26,7 @@
     for (const t of Array.isArray(p.targets) ? p.targets.slice(0, 40) : []) if (t && makeable.includes(t.item)) out.targets.push({ item: t.item, mode: ['rate', 'machines', 'input'].includes(t.mode) ? t.mode : 'rate', value: n(t.value, 0, 1e7, 0), input: own(data.items, t.input) ? t.input : '' });
     for (const i in p.recipes || {}) if (own(E.makers, i) && E.makers[i].some(r => r.id === p.recipes[i])) out.recipes[i] = p.recipes[i];
     for (const i in p.supplied || {}) if (own(data.items, i)) out.supplied[i] = p.supplied[i] ? 1 : 0;
+    for (const i in p.efficient || {}) if (own(E.byId, i)) out.efficient[i] = 1;
     for (const i in p.done || {}) if (own(E.byId, i)) out.done[i] = 1;
     return out;
   }
@@ -197,7 +198,13 @@
   }
   const labelCells = table => { const heads = [...table.querySelectorAll('th')].map(x => x.textContent); table.querySelectorAll('tbody tr').forEach(r => [...r.cells].forEach((c, k) => { c.dataset.l = heads[k]; })); };
   function drawSections(el) {
-    el.className = ''; el.innerHTML = V.page(res, S, { colors: itemColors, colorBox: colorBox() }); labelCells($('stackTable'));
+    el.className = ''; el.innerHTML = V.page(res, S, { colors: itemColors, efficient: plan.efficient, colorBox: colorBox() }); labelCells($('stackTable'));
+    const set = (ids, on) => change(p => { for (const i of ids) if (on) p.efficient[i] = 1; else delete p.efficient[i]; });
+    el.querySelectorAll('[data-layout]').forEach(b => { b.onclick = () => {   // keep the step where it is on the screen
+      const d = b.dataset, find = () => document.querySelector(`[data-layout="${CSS.escape(d.layout)}"][data-on="${d.on}"]`), was = b.getBoundingClientRect().top; set([d.layout], d.on === '1');
+      const now = find(); if (now) { now.focus({ preventScroll: true }); window.scrollBy(0, now.getBoundingClientRect().top - was); }
+    }; });
+    const all = $('efficientAll'); if (all) all.onchange = () => { set(all.dataset.ids.split('|'), all.checked); $('efficientAll').focus({ preventScroll: true }); };
     el.querySelectorAll('[data-jump]').forEach(a => { a.onclick = e => { e.preventDefault(); $('section' + a.dataset.jump).scrollIntoView(); }; });
   }
   function drawList(el) {
