@@ -144,7 +144,7 @@
     document.body.dataset.pane = pane;
     $('phoneBar').innerHTML = [['setup', 'Set up'], ['flow', 'Flow'], ['belts', 'Belts'], ['layout', 'Layout'], ['sections', 'Sections'], ['list', 'List']].map(([k, n]) => `<button id="bar-${k}" data-go="${k}"${k === now ? ' aria-current="page"' : ''}>${n}</button>`).join(''); }
 
-  let box = null, boxFor = '', hideLines = store.get('hideLines') === true, itemColors = store.get('itemColors') === true, beltGap = store.get('beltGap') === 2 ? 2 : 1;
+  let box = null, boxFor = '', hideLines = store.get('hideLines') === true, itemColors = store.get('itemColors') === true;
   const colorBox = () => `<label class="tick"><input type="checkbox" id="itemColors"${itemColors ? ' checked' : ''}>Item colors</label>`;
   function drawGraph(el) {
     const has = res.links.some(l => l.to.heat || (l.to.step && l.to.step.fert && l.item === res.cfg.fertilizer)), g = D.flow(res, view, hideLines, itemColors), key = res.steps.map(s => s.id).join() + res.targets.length + hideLines;
@@ -197,12 +197,12 @@
   }
   const labelCells = table => { const heads = [...table.querySelectorAll('th')].map(x => x.textContent); table.querySelectorAll('tbody tr').forEach(r => [...r.cells].forEach((c, k) => { c.dataset.l = heads[k]; })); };
   function drawSections(el) {
-    el.className = ''; el.innerHTML = V.page(res, S, { gap: beltGap, colors: itemColors, colorBox: colorBox() }); labelCells($('stackTable'));
+    el.className = ''; el.innerHTML = V.page(res, S, { colors: itemColors, colorBox: colorBox() }); labelCells($('stackTable'));
     el.querySelectorAll('[data-jump]').forEach(a => { a.onclick = e => { e.preventDefault(); $('section' + a.dataset.jump).scrollIntoView(); }; });
   }
   function drawList(el) {
     el.className = '';
-    const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td>${Object.keys(s.outputs).map(icon).join('')}<b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.heater ? `<br>on ${esc(plural(s.heater.count, s.heater.device))}` : ''}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
+    const top = res.bottleneck.use - 1e-6, rows = res.steps.map(s => `<tr><td>${s.no}</td><td>${Object.keys(s.outputs).map(icon).join('')}<b>${esc(Object.keys(s.outputs).join(' + '))}</b></td><td>${esc(plural(s.count, s.machine))}${s.heater ? `<br>on ${esc(plural(s.heater.count, s.heater.device))}` : ''}${s.filters ? `<br>${plural(s.filters, 'Filter Splitter')}, 2×2 each` : ''}</td><td>${pct(s.use)}<span class="bar${s.peak > top ? ' top' : ''}"><i style="width:${Math.min(100, s.use * 100).toFixed(1)}%"></i></span></td>
       <td>${Object.entries(s.outputs).map(([i, v]) => num(v)).join(' + ')}</td><td>${Object.keys(s.outputs).map(i => E.isLiquid(i) ? 'pipe' : s.info.manual ? 'by hand' : Math.max(1, Math.ceil(s.outputs[i] / res.cfg.belt / E.perSlot(i) - 1e-6)).toLocaleString('en-US')).join(' + ')}</td><td>${Object.keys(s.outputs).map(i => (s.fill[i] && !s.info.manual ? num(s.fill[i]) : 'n/a')).join(' + ')}</td></tr>`).join('');
     const t = res.totals, small = (h, body) => `<div><h3>${h}</h3>${body}</div>`, tab = (heads, r) => `<table class="simple"><thead><tr>${heads.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${r}</tbody></table>`;
     const belts = (i, v) => (E.isLiquid(i) ? 'pipe' : Math.max(1, Math.ceil(v / res.cfg.belt / E.perSlot(i) - 1e-6)).toLocaleString('en-US'));
@@ -281,7 +281,7 @@
   addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || /INPUT|TEXTAREA/.test(e.target.tagName)) return; const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); swap(past, future); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); swap(future, past); } });
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { view = b.dataset.tab; drawView(); $('tab-' + view).focus(); } });
   $('tabs').addEventListener('keydown', e => { const k = Object.keys(TABS), by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (by) { view = k[(k.indexOf(view) + by + k.length) % k.length]; drawView(); $('tab-' + view).focus(); } });
-  $('view').addEventListener('change', e => { if (e.target.id === 'itemColors') { itemColors = e.target.checked; store.set('itemColors', itemColors); drawView(); $('itemColors').focus(); return; } if (e.target.id === 'beltGap') { beltGap = +e.target.value; store.set('beltGap', beltGap); drawView(); $('beltGap').focus(); return; } const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
+  $('view').addEventListener('change', e => { if (e.target.id === 'itemColors') { itemColors = e.target.checked; store.set('itemColors', itemColors); drawView(); $('itemColors').focus(); return; } const id = e.target.dataset.done; if (id) { if (e.target.checked) plan.done[id] = 1; else delete plan.done[id]; store.set('draft', plan); e.target.closest('.station').classList.toggle('done', e.target.checked); } });
   // A phone keyboard changes only the height, so redraw only when the width changes.
   addEventListener('resize', () => { if (res && res.ok && innerWidth !== shownWidth) { box = null; drawSummary(); drawView(); } });
   $('phoneBar').addEventListener('click', e => { const k = e.target.dataset.go; if (!k) return; pane = k === 'setup' ? 'setup' : 'view'; if (k !== 'setup') view = k; drawView(); $('bar-' + k).focus(); });

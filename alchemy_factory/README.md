@@ -32,7 +32,11 @@ They come from alchemyfactoryrecipes.com. Mick was told on the community Discord
 The Sections view draws each step as blocks to build, to scale, with every belt on its own height. Running belts between blocks is left to you.
 `sections.js` cuts a step where no belt or furnace reaches the next machine, then puts each belt on the lowest height that is clear.
 Machine shapes and port positions are in `data/machine-shapes.js`.
-- Assumed, not checked in the game: crossing belts can sit one level apart (there is a setting for two), and a splitter or a lift takes one tile.
+- Seen in Mick's build: a belt crosses another one level up, each change of height needs a lift, and a lift fills one tile. A lift can feed a port directly.
+- A plain splitter is the one tile where the belt divides. Filter and priority splitters are 2×2, cost more and can back up, so
+  layouts use a filter only where two products share one output. Its port positions are a guess. Priority splitters are never used.
+- Sections have no spare rows.
+- Every belt meets the edge of a section on the floor, so sections join at the same height.
 - "Stacks well" and "Stacks poorly" come from shape, and from the game's own descriptions: Crucibles, Kilns, Alembics and Iron Smelters
   "can only be built on a furnace", and a Stackable Crucible "transfers heat to the device above it".
 - Supports under raised belts are not drawn.
@@ -59,7 +63,8 @@ None of the recipe, heat or speed numbers have been checked in the game.
 - "Use material from this build" looks for fuel or fertilizer among what the build makes, up to three steps away. It is marked
   inefficient when it adds over half again as many machines (and at least 6) or eats over half of its own output, and complex
   when it needs three new steps or leaves three uneven belts.
-- Every belt carries one item. Where a machine has one belt output for several products, filters sit at the machine.
+- Every belt carries one item. Where a machine has one belt output for several products, filters (2×2) sit at the machine.
+  The default recipes avoid this wherever another automated recipe exists, and the plan says when it cannot be avoided.
 - Where a machine has a belt output for each product, each output carries only one of them.
 - Coins travel in stacks of 50.
 - By-products are used up before anything new is made.

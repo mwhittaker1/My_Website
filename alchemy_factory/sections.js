@@ -4,6 +4,7 @@
 (function (root) {
   'use strict';
   const MOST = 16;                                 // a longer run is cut into equal sections where its splits allow
+  const GAP = 1;                                   // levels between crossing belts: one is enough, seen in the game
   const sig = v => Number(v.toPrecision(6));
   const key = (x, y) => x + ',' + y;
 
@@ -69,21 +70,22 @@
     // Splitters in a chain, each sharing equally. Returns the row where the belt comes in.
     function tree(ys, x, runs, spots) {            // x: the column next to the machines' own pieces
       if (ys.length === 1) return ys[0];
-      const d = treeDepth(ys.length), col = x - 2 * (d - 1), kids = parts(ys), at = kids.map(k => { const y = tree(k, x, runs, spots), from = x - 2 * (treeDepth(k.length) - 1); runs.push([col, y, k.length > 1 ? from : x + 1, y]); return y; });
+      const d = treeDepth(ys.length), col = x - (d - 1), kids = parts(ys), at = kids.map(k => { const y = tree(k, x, runs, spots), from = x - (treeDepth(k.length) - 1); runs.push([col, y, k.length > 1 ? from : x + 1, y]); return y; });
       const y = at.length === 3 ? at[1] : at[0] + Math.floor((at[at.length - 1] - at[0]) / 2);
       if (at[at.length - 1] > at[0]) runs.push([col, at[0], col, at[at.length - 1]]);
       spots.push([col, y, at.length]);
       return y;
     }
 
-    function layout(s, a, b, gap) {
+    function layout(s, a, b) {
       const shape = shapes[s.machine], n = b - a + 1;
       if (s.info.manual) return { none: `A ${s.machine} is planted and harvested by hand, so it has no belts to lay out.` };
       if (!shape) return { none: `The shape of a ${s.machine} is not known.` };
+      if (s.node.shared && s.node.shared.length > 2) return { none: `${s.node.shared.length} products share one belt output here, so each ${s.machine} needs ${s.node.shared.length - 1} filter splitters of 2×2 in a row. That is too slow and bulky to lay out as a section. Other recipes make these items one at a time.` };
       const list = wants(s, a, b), missing = usePorts(s, list, shape), on = list.filter(w => w.port), [W, D, H] = shape.size;
       // Rows kept free in front of or behind a machine, for belts that go in there.
       let back = 0, front = 0;
-      for (const w of on) { const [, face, , y] = w.port, row = face === 'U' ? y - 1 : face === 'D' ? y + 1 : y; back = Math.max(back, -row); front = Math.max(front, row - D + 1); if (w.filter === 1) front = Math.max(front, y + 2 - D); if (w.filter === 2) back = Math.max(back, 1 - y); }
+      for (const w of on) { const [, face, , y] = w.port, row = face === 'U' ? y - 1 : face === 'D' ? y + 1 : y; back = Math.max(back, -row); front = Math.max(front, row - D + 1); if (w.filter === 1 && !y) front = Math.max(front, 2 - D); }
       const pitch = back + D + front;
       // Furnaces first, then the machines on top of them.
       const H1 = s.heater, F = H1 && shapes[H1.device], base = F ? F.size[2] : 0, furnaces = [], machines = [], notes = []; let fits = 0;
@@ -98,7 +100,8 @@
         });
         if (extra) notes.push(`The plan counts ${H1.holds[0].to - H1.holds[0].from + 1} ${s.machine}${H1.holds[0].to > H1.holds[0].from ? 's' : ''} to a ${H1.device} by heating slots. In one row only ${fits} ${fits === 1 ? 'fits' : 'fit'}, so this drawing uses ${furnaces.length} furnaces. Turn some machines or add a second row to save furnaces.`);
       } else for (let i = 0; i < n; i++) machines.push({ y: i * pitch, z: 0 });
-      const X1 = Math.max(W, F ? F.size[0] : 0), deep = Math.max(...machines.map(m => m.y + D), ...furnaces.map(f => f.y + F.size[1]));
+      // Products that share one output need a filter splitter, 2 by 2, right in front of it. Belts on that side start behind it.
+      const X1 = Math.max(W, F ? F.size[0] : 0), sideOf = w => w.port[1] === 'L' || (w.side === 'in' && w.port[1] !== 'R'), share = on.find(w => w.filter === 0), R = X1 + (share && !sideOf(share) ? 2 : 0), Q = share && sideOf(share) ? -2 : 0, deep = Math.max(...machines.map(m => m.y + D), ...furnaces.map(f => f.y + F.size[1]));
       // Drawn with the inputs at the top, machine 1 has to be at the far end of the row to stand on the left.
       for (const m of machines) m.y = deep - m.y - D; for (const f of furnaces) f.y = deep - f.y - F.size[1];
       if (F && H1.belts) {
@@ -107,33 +110,74 @@
       }
 
       // Every connection: its own pieces at each machine (fixed height), then the shared runs (a height we can choose).
+      const filters = [];
       const conns = on.map(w => {
-        const [, face, px, py, pz] = w.port, z = pz + (w.fuel ? 0 : base) + (face === 'T' ? 1 : 0), left = face === 'L' || (w.side === 'in' && face !== 'R'), sgn = left ? 1 : -1, flip = x => (left ? x : X1 - 1 - x);
-        const row = face === 'U' ? py - 1 : face === 'D' ? py + 1 : py, turn = w.filter === 1 ? 1 : w.filter === 2 ? -1 : 0, c = { ...w, z, left, runs: [], spots: [], stubs: [], joins: [], filters: [], ends: [] };
-        const inner = left ? px - (face === 'L' ? 1 : 0) : px + (face === 'R' ? 1 : 0), edge = left ? -1 : X1;
+        const [, face, px, py, pz] = w.port, z = pz + (w.fuel ? 0 : base) + (face === 'T' ? 1 : 0), left = sideOf(w), flip = x => (left ? x + Q : R - 1 - x);
+        const shared = w.filter !== undefined, turn = py ? -1 : 1, row = (face === 'U' ? py - 1 : face === 'D' ? py + 1 : py) + (w.filter ? turn : 0), c = { ...w, z, left, runs: [], spots: [], stubs: [], ends: [], drops: [] };
+        const inner = left ? px - (face === 'L' ? 1 : 0) : px + (face === 'R' ? 1 : 0), edge = flip(-1), lone = on.every(v => v === w || sideOf(v) !== left);
         for (const b of w.belts) {
-          const ys = b.ys ? b.ys.map(y => y + py) : machines.slice(b.from - 1, b.to).map(m => m.y + row).sort((p, q) => p - q), lanes = ys.map(y => y + turn);
-          ys.forEach((y, k) => { if (turn) { c.stubs.push([edge, lanes[k], edge, lanes[k]]); c.joins.push([edge, y, edge, lanes[k]]); } else c.stubs.push([face === 'U' || face === 'D' ? px : inner, y, edge, y]); if (w.filter === 0) c.filters.push([edge, y]); });
-          let y; const runs = [], spots = [];
-          if (w.side === 'in' && !w.pipe) { y = tree(lanes, -2, runs, spots); const d = treeDepth(lanes.length); c.ends.push({ y, belt: b, x: d ? -2 - 2 * (d - 1) : -1 }); }
-          else {                                   // belts join, and pipes branch, along one straight line
-            y = lanes[lanes.length - 1]; if (lanes.length > 1) { runs.push([-2, lanes[0], -2, y]); for (const q of lanes) runs.push([-2, q, -1, q]); } c.ends.push({ y, belt: b, x: lanes.length > 1 ? -2 : -1 });
+          const lanes = (b.ys ? b.ys.map(y => y + py) : machines.slice(b.from - 1, b.to).map(m => m.y + row)).sort((p, q) => p - q), n = lanes.length, splits = w.side === 'in' && !w.pipe;
+          for (const y of lanes) {
+            c.drops.push([edge, y]); c.stubs.push([shared ? edge : face === 'U' || face === 'D' ? px : inner, y, edge, y]);
+            if (w.filter === 0) { filters.push({ x: left ? Q : X1, y: Math.min(y, y + turn), z }); if (!left && inner < X1) c.stubs.push([inner, y, X1 - 1, y]); }
           }
+          // The shared run goes right along the ports if it has that side to itself and no split or join lands in front of a port.
+          const three = k => (k.length > 3 ? parts(k).some(three) : k.length === 3), tight = lone && lanes.every((y, k) => !k || y - lanes[k - 1] > 1) && (splits ? !three(lanes) : n < 3), x = tight ? -1 : -2, runs = [], spots = [];
+          let y = lanes[n - 1];
+          if (splits) y = tree(lanes, x, runs, spots);
+          else if (n > 1) {                        // belts join, and pipes branch, along one straight line
+            runs.push([x, lanes[0], x, y]); if (tight) y = lanes[0] + Math.floor((y - lanes[0]) / 2); else for (const q of lanes) runs.push([x, q, -1, q]);
+          }
+          c.ends.push({ y, belt: b, x: flip(n > 1 ? x - (splits ? treeDepth(n) - 1 : 0) : -1), one: n === 1 });
           c.runs.push(...runs.map(r => [flip(r[0]), r[1], flip(r[2]), r[3]])); c.spots.push(...spots.map(q => [flip(q[0]), q[1], q[2]]));
         }
-        for (const e of c.ends) e.x = flip(e.x);
-        c.drops = c.belts.flatMap(b => (b.ys ? b.ys.map(y => y + py) : machines.slice(b.from - 1, b.to).map(m => m.y + row)).map(y => [edge, y + turn])); c.sgn = sgn;
         return c;
       });
-      const reach = l => Math.max(1, ...conns.filter(c => c.left === l).flatMap(c => [...c.ends.map(e => e.x), ...c.runs.map(r => r[0])]).map(x => (l ? -x : x - X1 + 1))) + 2;
-      const x0 = -reach(true), x1 = X1 - 1 + reach(false);
-      for (const c of conns) { for (const e of c.ends) c.runs.push([c.left ? x0 : x1, e.y, e.x, e.y]); c.cells = tiles(c.runs); c.fixed = tiles(c.stubs); }
+      const far = l => conns.filter(c => c.left === l).flatMap(c => c.ends.map(e => e.x)).reduce((v, x) => (l ? Math.min(v, x) : Math.max(v, x)), l ? Q - 1 : R);
+      for (const c of conns) { c.floor = []; c.rises = []; c.cells = tiles([...c.runs, ...c.ends.map(e => [far(c.left), e.y, e.x, e.y])]); c.fixed = tiles(c.stubs); }
 
-      stackUp(conns, { shape, base, F, machines, furnaces, gap });
-      const over = overlaps(conns), top = Math.max(base + H, ...conns.map(c => Math.max(c.level, c.z) + 1));
-      const out = { s, from: a, to: b, n, shape, heater: F ? { device: H1.device, size: F.size } : null, base, machines, furnaces, conns, over, missing, notes, x0, x1, y0: Math.min(0, ...conns.flatMap(c => [...c.cells.keys(), ...c.fixed.keys()]).map(k => +k.split(',')[1])), y1: Math.max(deep - 1, ...conns.flatMap(c => [...c.cells.keys(), ...c.fixed.keys()]).map(k => +k.split(',')[1])), W, D, H, X1, top };
+      stackUp(conns, { shape, base, F, machines, furnaces, filters });
+      const x0 = ground(conns.filter(c => c.left), Q - 1, -1), x1 = conns.some(c => !c.left) ? ground(conns.filter(c => !c.left), R, 1) : X1 - 1;
+      for (const c of conns) c.cells = tiles(c.runs);
+      const lifts = conns.filter(c => !c.pipe).reduce((v, c) => v + c.rises.length + (c.level === c.z ? 0 : c.drops.length), 0), over = overlaps(conns), top = Math.max(base + H, ...conns.map(c => Math.max(c.level, c.z) + 1));
+      const out = { s, from: a, to: b, n, shape, heater: F ? { device: H1.device, size: F.size } : null, base, machines, furnaces, filters, conns, over, lifts, missing, notes, x0, x1, y0: Math.min(0, ...conns.flatMap(c => [...filled(c).keys()]).map(k => +k.split(',')[1])), y1: Math.max(deep - 1, ...conns.flatMap(c => [...filled(c).keys()]).map(k => +k.split(',')[1])), W, D, H, X1, R, Q, top };
       out.size = [x1 - x0 + 1, out.y1 - out.y0 + 1, top]; out.stack = stacking(out);
       return out;
+    }
+    // Every belt meets the edge of the section on the floor, so sections join without changing height. A raised belt gets a
+    // lift of its own, on the nearest tile where its floor end is not in the way. Works outward from the edge, one side at a time.
+    function ground(conns, edge, out) {
+      if (!conns.length) return 0;
+      const FAR = 80, taken = new Map(), x = q => edge + out * q, q = v => (v - edge) * out;
+      const take = (r, y, lo, hi, e) => { const k = key(r, y); if (!taken.has(k)) taken.set(k, []); taken.get(k).push([lo, hi, e]); }, free = (r, y, lo, hi, e) => !(taken.get(key(r, y)) || []).some(t => t[0] <= hi && lo <= t[1] && !(e && t[2] === e));
+      const line = (r0, r1, y0, y1, z, f, e) => { for (let r = r0; r <= r1; r++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) if (f(r, y, z, z, e) === false) return false; return true; };
+      const ends = conns.flatMap(c => c.ends.map(e => ({ c, e, at: q(e.x) }))).sort((a, b) => b.c.pipe - a.c.pipe || a.c.level - b.c.level); let used = Math.max(...ends.map(v => v.at));
+      // What is there already. The tile a belt ends on is its own, so a belt for one machine can rise right at the port.
+      for (const c of conns) {
+        const mine = new Map(ends.filter(v => v.c === c).map(v => [key(v.e.x, v.e.y), v.e])), put = (k, lo, hi) => { const [a, y] = k.split(',').map(Number); take(q(a), y, lo, hi, mine.get(k)); };
+        for (const k of tiles(c.runs).keys()) put(k, c.level, c.level); for (const k of c.fixed.keys()) put(k, ...span(c, k, c.level));
+      }
+      for (const v of ends) if (v.c.pipe || !v.c.level) { v.e.row = -1; v.e.y1 = v.e.y; line(v.at + 1, FAR, v.e.y, v.e.y, v.c.level, take); }
+      // Keep off the columns of belts still waiting at the same height. One that finds no way yet gets another turn after the rest.
+      let wait = ends.filter(v => v.e.row !== -1), stuck = 0;
+      while (wait.length) {
+        const v = wait.shift(), { c, e, at } = v, held = new Set(wait.filter(w => w.c.level === c.level).map(w => w.e.y)), open = y => { for (let k = Math.min(e.y, y); k <= Math.max(e.y, y); k++) if (held.has(k)) return false; return true; };
+        let best = null; const cost = (r, d) => 2 * Math.max(0, r - used) + .1 * r + d;
+        for (let r = at; r < FAR && !(best && best.cost <= cost(r, 0)); r++) for (let d = 0; d < FAR && !(best && best.cost <= cost(r, d)); d++) for (const y of d ? [e.y - d, e.y + d] : [e.y]) {
+          if (r === at && (d || !e.one || c.level !== c.z)) continue;
+          const clear = open(y) && line(at + 1, r, e.y, e.y, c.level, free) && (r === at || line(r, r, e.y, y, c.level, free)) && free(r, y, 0, c.level, r === at ? e : null) && line(r + 1, FAR, y, y, 0, free);
+          if (clear && (!best || cost(r, d) < best.cost)) best = { r, y, cost: cost(r, d) };
+        }
+        if (!best) { if (++stuck > wait.length) throw new Error('no room for a lift'); wait.push(v); continue; }
+        stuck = 0; line(at + 1, best.r, e.y, e.y, c.level, take); if (best.y !== e.y) line(best.r, best.r, e.y, best.y, c.level, take); take(best.r, best.y, 0, c.level); line(best.r + 1, FAR, best.y, best.y, 0, take);
+        e.row = best.r; e.y1 = best.y; used = Math.max(used, best.r);
+      }
+      for (const { c, e, at } of ends) {
+        if (e.row < 0) { c.runs.push([e.x, e.y, x(used), e.y]); continue; }
+        if (e.row > at) c.runs.push([e.x, e.y, x(e.row), e.y], [x(e.row), e.y, x(e.row), e.y1]);
+        c.rises.push([x(e.row), e.y1]); if (used > e.row) c.floor.push([x(e.row + 1), e.y1, x(used), e.y1]);
+      }
+      return x(used);
     }
     // The tiles under a set of runs, each with the ways it is crossed: 1 across, 2 along the row, 3 both.
     function tiles(runs) {
@@ -144,25 +188,25 @@
 
     // ---- heights ----
     // Put each belt at the height of its port if nothing is in the way there, otherwise on the lowest height that is clear.
-    // With a few belts every order is tried and the one with the lowest, least crossed belts wins.
+    // With a few belts every order is tried and the one with the fewest lifts wins.
     function stackUp(conns, o) {
       const solid = new Map(); const block = (x, y, z) => solid.set(key(x, y), (solid.get(key(x, y)) || []).concat([z]));
-      const box = (size, tops, y, z) => { for (let i = 0; i < size[0]; i++) for (let j = 0; j < size[1]; j++) block(i, y + j, [z, z + (tops ? tops[j][i] : size[2])]); };
-      for (const m of o.machines) box(o.shape.size, o.shape.tops, m.y, m.z); for (const f of o.furnaces) box(o.F.size, null, f.y, 0);
+      const box = (size, tops, y, z, x = 0) => { for (let i = 0; i < size[0]; i++) for (let j = 0; j < size[1]; j++) block(x + i, y + j, [z, z + (tops ? tops[j][i] : size[2])]); };
+      for (const m of o.machines) box(o.shape.size, o.shape.tops, m.y, m.z); for (const f of o.furnaces) box(o.F.size, null, f.y, 0); for (const f of o.filters) box([2, 2, 1], null, f.y, f.z, f.x);
       const clash = (c, level, put, set) => {
         for (const k of c.cells.keys()) {
           for (const [lo, hi] of solid.get(k) || []) if (level >= lo && level < hi) return true;
-          for (const p of put) { if (p.c.cells.has(k) && Math.abs(p.level - level) < o.gap) return true; if (p.c.fixed.has(k) && hits(p, k, level, o.gap)) return true; }
+          for (const p of put) { if (p.c.cells.has(k) && Math.abs(p.level - level) < GAP) return true; if (p.c.fixed.has(k) && hits(p, k, level)) return true; }
         }
         for (const k of c.fixed.keys()) for (const p of put) {
-          if (p.c.cells.has(k) && hits({ c, level }, k, p.level, o.gap)) return true;
+          if (p.c.cells.has(k) && hits({ c, level }, k, p.level)) return true;
           if (p.c.fixed.has(k)) { const [a, b] = span(c, k, level), [d, e] = span(p.c, k, p.level); if (a <= e && d <= b) return true; }
         }
         return false;
       };
       const place = order => {
         const put = []; let cost = 0;
-        for (const c of order) { let level = c.z; while (clash(c, level, put)) if (++level > 60) return null; put.push({ c, level }); cost += (level - c.z) * 10 * Math.max(1, c.drops.length) + level; }
+        for (const c of order) { let level = c.z; while (clash(c, level, put)) if (++level > 60) return null; put.push({ c, level }); cost += level + 10 * ((level ? c.ends.length : 0) + (level === c.z ? 0 : c.drops.length)); }
         return { put, cost };
       };
       const under = c => (conns.some(d => d !== c && d.left === c.left && d.z > c.z && [...d.fixed.keys()].some(k => c.fixed.has(k))) ? 0 : 1);
@@ -176,18 +220,26 @@
     const hits = (p, k, level) => { const [a, b] = span(p.c, k, p.level); return level >= a && level <= b; };
 
     // ---- what runs over what ----
+    // Each tile a connection uses, with its direction and the heights it fills there.
+    function filled(c) {
+      const m = new Map(), put = (k, d, lo, hi) => { const was = m.get(k); m.set(k, was ? [was[0] | d, Math.min(was[1], lo), Math.max(was[2], hi)] : [d, lo, hi]); };
+      for (const [k, d] of c.cells) put(k, d, c.level, c.level); for (const [k, d] of c.fixed) put(k, d, ...span(c, k, c.level));
+      for (const [k, d] of tiles(c.floor)) put(k, d, 0, 0); for (const [x, y] of c.rises) put(key(x, y), 0, 0, c.level);
+      return m;
+    }
     function overlaps(conns) {
-      const out = [];
-      for (let i = 0; i < conns.length; i++) for (let j = i + 1; j < conns.length; j++) {
-        const [lo, hi] = conns[i].level <= conns[j].level ? [conns[i], conns[j]] : [conns[j], conns[i]], both = [];
-        const all = c => new Map([...[...c.cells].map(([k, d]) => [k, [d, c.level, c.level]]), ...[...c.fixed].map(([k, d]) => [k, [d, ...span(c, k, c.level)]])]), A = all(lo), B = all(hi);
-        for (const [k, [d]] of A) if (B.has(k)) both.push([k, (d | B.get(k)[0]) === 3 && d !== 3 && B.get(k)[0] !== 3]);
-        if (!both.length) continue;
-        // Join neighbouring tiles into one place.
-        const left = new Map(both), places = [];
-        while (left.size) { const q = [[...left.keys()][0]], place = []; while (q.length) { const k = q.pop(); if (!left.has(k)) continue; place.push([...k.split(',').map(Number), left.get(k)]); left.delete(k); const [x, y] = k.split(',').map(Number); q.push(key(x + 1, y), key(x - 1, y), key(x, y + 1), key(x, y - 1)); } places.push(place); }
-        out.push({ no: 0, upper: hi, lower: lo, places, tiles: both.length, crossing: places.every(p => p.length === 1 && p[0][2]) });
+      const all = conns.map(filled), pairs = new Map();
+      for (let i = 0; i < conns.length; i++) for (let j = i + 1; j < conns.length; j++) for (const [k, p] of all[i]) {
+        const q = all[j].get(k); if (!q) continue;
+        const [hi, lo, a, b] = p[1] > q[2] ? [p, q, i, j] : [q, p, j, i], name = [a, b, hi[1], lo[2]].join();
+        if (!pairs.has(name)) pairs.set(name, { no: 0, upper: conns[a], lower: conns[b], high: hi[1], low: lo[2], at: new Map() });
+        pairs.get(name).at.set(k, (p[0] | q[0]) === 3 && p[0] !== 3 && q[0] !== 3);
       }
+      const out = [...pairs.values()].map(o => {
+        const left = new Map(o.at), places = [];   // join neighbouring tiles into one place
+        while (left.size) { const q = [[...left.keys()][0]], place = []; while (q.length) { const k = q.pop(); if (!left.has(k)) continue; const [x, y] = k.split(',').map(Number); place.push([x, y, left.get(k)]); left.delete(k); q.push(key(x + 1, y), key(x - 1, y), key(x, y + 1), key(x, y - 1)); } places.push(place); }
+        return { ...o, places, tiles: o.at.size, crossing: places.every(p => p.length === 1 && p[0][2]) };
+      });
       out.sort((a, b) => b.tiles - a.tiles).forEach((o, k) => { o.no = k + 1; });
       return out;
     }
@@ -207,14 +259,14 @@
     const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 
     // All sections of a step, with equal ones counted together.
-    function sections(s, gap = 1) {
+    function sections(s) {
       const kinds = new Map();
       for (const [a, b] of cut(s)) {
         const rel = belts => within(belts, a, b).map(x => [x.from, x.to, sig(x.load), x.of]), H = s.heater;
         const k = JSON.stringify([b - a, Object.entries(s.inBelts).map(([i, v]) => [i, rel(v)]), s.info.manual ? 0 : wants(s, a, b).filter(w => w.side === 'out').map(w => [w.item, w.belts.map(x => [x.from, x.to, sig(x.load)])]), H && H.belts ? H.belts.filter(x => H.holds[x.to - 1].to >= a && H.holds[x.from - 1].from <= b).map(x => [H.holds[x.from - 1].from >= a && H.holds[x.to - 1].to <= b, sig(x.load / (x.to - x.from + 1)), Math.max(0, H.holds[x.from - 1].from - a), Math.min(b - a, H.holds[x.to - 1].to - a)]) : 0, H ? H.holds.filter(h => h.from >= a && h.to <= b).map(h => [h.from - a, h.to - a]) : 0]);
         if (!kinds.has(k)) kinds.set(k, { from: a, to: b, n: b - a + 1, copies: [] }); kinds.get(k).copies.push([a, b]);
       }
-      return [...kinds.values()].map(k => Object.assign(k, { layout: layout(s, k.from, k.to, gap) }));
+      return [...kinds.values()].map(k => Object.assign(k, { layout: layout(s, k.from, k.to) }));
     }
     return { sections, layout, cut };
   }
