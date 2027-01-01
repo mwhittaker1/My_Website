@@ -70,7 +70,7 @@
     // Splitters in a chain, each sharing equally. Returns the row where the belt comes in.
     function tree(ys, x, runs, spots) {            // x: the column next to the machines' own pieces
       if (ys.length === 1) return ys[0];
-      const d = treeDepth(ys.length), col = x - (d - 1), kids = parts(ys), at = kids.map(k => { const y = tree(k, x, runs, spots), from = x - (treeDepth(k.length) - 1); runs.push([col, y, k.length > 1 ? from : x + 1, y]); return y; });
+      const d = treeDepth(ys.length), col = x - (d - 1), kids = parts(ys), at = kids.map(k => { const y = tree(k, x, runs, spots), from = x - (treeDepth(k.length) - 1); runs.push([col, y, k.length > 1 ? from : Math.min(x + 1, -1), y]); return y; });
       const y = at.length === 3 ? at[1] : at[0] + Math.floor((at[at.length - 1] - at[0]) / 2);
       if (at[at.length - 1] > at[0]) runs.push([col, at[0], col, at[at.length - 1]]);
       spots.push([col, y, at.length]);

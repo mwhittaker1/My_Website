@@ -29,6 +29,9 @@ function check(L, name) {
       for (const k of mine[a].keys()) assert.ok(!mine[b].has(k), `${name}: ${c.item} and ${d.item} meet at ${k}`);
       for (const k of c.cells.keys()) if (d.cells.has(k)) assert.ok(Math.abs(c.level - d.level) >= 1, `${name}: too close`);
     }
+    // A belt is only raised above its port to clear another belt, and no belt is drawn inside a machine.
+    if (c.level > c.z) assert.ok(L.over.some(o => o.upper === c || o.lower === c), `${name}: ${c.item} is raised for nothing`);
+    for (const k of c.cells.keys()) { const x = +k.split(',')[0]; assert.ok(x < 0 || x >= L.W || L.shape.ports.some(p => 'UD'.includes(p[1])), `${name}: ${c.item} runs into the machine`); }
     // Each belt reaches every machine it feeds, and its load is all accounted for.
     for (const b of c.belts) assert.ok(b.load > 0);
     if (!c.pipe) {                                  // a solid belt meets the edge on the floor, with a lift of its own if it is raised
