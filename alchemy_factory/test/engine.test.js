@@ -177,11 +177,15 @@ test('every item with fuel and fertilizer planned: flows balance, belts fit, fur
 });
 
 // The drawing: leftovers stand clear of everything else, and every item has a color.
-global.window = {}; require('../data/item-colors.js'); require('../diagram.js');
+global.window = {}; require('../data/item-colors.js'); require('../data/item-icons.js'); require('../diagram.js');
 const D = global.window.PlannerDiagram; delete global.window;
 test('every item has a color', () => {
   for (const i in data.items) assert.match(D.COLORS[i] || '', /^#[0-9a-f]{6}$/, i);
   for (const i in D.COLORS) assert.ok(data.items[i], i);
+});
+test('every listed icon is a real item and a real file', () => {
+  assert.ok(Object.keys(D.ICONS).length > 150);
+  for (const i in D.ICONS) { assert.ok(data.items[i], i); assert.ok(require('node:fs').existsSync(path.join(__dirname, '..', D.ICONS[i])), i); }
 });
 test('leftovers stand beside their machine and no boxes overlap', () => {
   let seen = 0, most = 0;

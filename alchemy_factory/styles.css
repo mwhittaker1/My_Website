@@ -3,7 +3,7 @@
 @font-face{font-family:"Alegreya Sans";font-weight:700;src:url(fonts/alegreya-sans-latin-700-normal.woff2) format("woff2")}
 @font-face{font-family:Alegreya;font-weight:700;src:url(fonts/alegreya-latin-700-normal.woff2) format("woff2")}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1b1318);--ink:light-dark(#24161f,#f3ebef);--soft:light-dark(#6a5a64,#b5a5ae);--line:light-dark(#d9d1d6,#45363f);--fill:light-dark(#f3f0f2,#2a1f26);
---panel:#2b1a25;--pink:#f6eef2;--psoft:#c5b2bd;--pline:#574350;--pfield:#3a2632;--sulphur:#f4c430;--mark:light-dark(#ffe38a,#6b5310);--bad:light-dark(#b3301a,#ff8f78);--badfill:light-dark(#fdece8,#43201a);--pipe:light-dark(#1f7690,#6cc3dc);--fuel:light-dark(#b8175c,#ff86b4)}
+--panel:#2b1a25;--pink:#f6eef2;--psoft:#c5b2bd;--pline:#574350;--pfield:#3a2632;--sulphur:#f4c430;--mark:light-dark(#ffe38a,#6b5310);--bad:light-dark(#b3301a,#ff8f78);--badfill:light-dark(#fdece8,#43201a);--pipe:light-dark(#1f7690,#6cc3dc);--plate:#e6dccb;--fuel:light-dark(#b8175c,#ff86b4)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -71,6 +71,7 @@ svg text{font-family:"Alegreya Sans",Candara,"Segoe UI",sans-serif;fill:var(--in
 .node.spare rect{fill:var(--badfill)}.node.slow rect{stroke:var(--bad);stroke-width:2.5}
 #graph.hot .edge:not(.on),#graph.hot .node:not(.on){opacity:.16}
 #graph .edge.on path{stroke:var(--ink)}
+svg .node .plate,svg .plate{fill:var(--plate)!important;stroke:none!important}
 .edge .dots,.edge .trunk{stroke-width:4.5;stroke-linecap:round;stroke-dasharray:.1 10}
 .node.spare rect{stroke:var(--bad);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:.1 6}
 /* Item colors: lines and boxes take the color of what they carry or make. --item and --tone are set in diagram.js. */
@@ -80,6 +81,7 @@ svg text{font-family:"Alegreya Sans",Candara,"Segoe UI",sans-serif;fill:var(--in
 #graph.items .node.target rect{fill:oklch(from var(--item,#f4c430) calc(.6 + .32*l) c h);stroke:none}
 #graph.items .node.slow rect{stroke:var(--bad)}#graph.items .node.step:hover rect,#graph.items .node.step:focus rect{stroke:var(--ink)}
 
+.icon{width:30px;height:30px;padding:1px;border-radius:4px;background:var(--plate);object-fit:contain;vertical-align:-8px;margin-right:8px;flex:none}
 .guide{padding:22px 28px 60px;max-width:1240px;display:grid;gap:34px}
 .guide>p{max-width:70ch;color:var(--soft)}
 .station{border-top:2px solid var(--ink);padding-top:14px;display:grid;gap:10px;scroll-margin-top:10px}

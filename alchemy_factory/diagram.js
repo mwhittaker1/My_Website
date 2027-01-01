@@ -13,8 +13,13 @@
   const tone = item => `light-dark(oklch(from ${COLORS[item]} calc(.25 + .31 * l) c h),oklch(from ${COLORS[item]} calc(.54 + .4 * l) c h))`;
   const tint = item => (known(item) ? ` style="--item:${COLORS[item]};--tone:${tone(item)}"` : '');
 
+  // Item icons: small pictures listed in data/item-icons.js. An item without one just shows its name.
+  const ICONS = window.ITEM_ICONS || {}, hasIcon = item => Object.prototype.hasOwnProperty.call(ICONS, item), anyIcons = Object.keys(ICONS).length > 0;
+  const picture = (item, x, y, size) => (hasIcon(item) ? `<rect class="plate" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${size}" height="${size}" rx="4"/><image href="${esc(ICONS[item])}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${size}" height="${size}"/>` : '');
+  const icon = item => (hasIcon(item) ? `<img class="icon" src="${esc(ICONS[item])}" alt="" width="28" height="28">` : '');
+
   // ---------- the flow diagram: raw supplies at the top, finished goods at the bottom, leftovers beside their machine ----------
-  const W = 216, H = 52, STACK = H + 12, SPACE = 28, LETTER = 6.9;
+  const W = anyIcons ? 256 : 216, H = 52, STACK = H + 12, SPACE = 28, LETTER = 6.9;
   function flow(res, mode, plain, colors) {     // plain: leave out the fuel and fertilizer lines; colors: paint each item its own color
     const nodes = [], byStep = new Map(), byKey = new Map();
     const add = n => { n.near = [[], []]; nodes.push(n); return n; };
@@ -94,14 +99,14 @@
       return `${group(e, e.serves ? ' serves' : '')}${paths}<path d="M${f1(e.x2 - 6)} ${y2 - 9}L${f1(e.x2)} ${y2 - 1}L${f1(e.x2 + 6)} ${y2 - 9}" stroke-width="2"/><text x="${f1(tx)}" y="${y2 - 26}"><tspan class="v">${esc(e.label[0])}</tspan><tspan x="${f1(tx)}" dy="16">${esc(e.label[1])}</tspan></text></g>`;
     }).join('');
     const boxes = nodes.map((n, i) => {
-      let t, s, cls = n.kind, extra = '';
+      let t, s, cls = n.kind, extra = ''; const item = n.step ? n.step.main : n.end.item, left = hasIcon(item) ? 46 : 0, tx = f1(mid(n) + left / 2);
       if (n.step) {
         const st = n.step; t = `${st.no}. ${st.main}`; if (st.limit) cls += ' slow';
         s = `${plural(st.count, st.machine)}, ${mode === 'belts' && st.fill[st.main] && !st.info.manual ? `${num(st.fill[st.main])} fill a belt` : `${pct(st.use)} busy`}`;
         extra = ` tabindex="0" role="button" data-step="${st.no}" aria-label="${esc(`${t}, ${s}. Open its layout guide`)}"`;
       } else { t = n.end.item; s = `${num(n.end.rate)}/min ${{ target: 'finished', spare: 'left over', bought: n.end.use === 'fuel' ? 'fuel to bring in' : 'to bring in' }[n.kind]}`; }
-      const squeeze = (l, size) => (l.length * size > W - 20 ? ` textLength="${W - 20}" lengthAdjust="spacingAndGlyphs"` : '');
-      return `<g class="node ${cls}" data-n="${i}"${paint(n.step ? n.step.main : n.end.item)}${extra}><rect x="${f1(n.x)}" y="${n.y}" width="${f1(n.w)}" height="${H}" rx="6"/><text class="t" x="${f1(mid(n))}" y="${n.y + 22}" text-anchor="middle"${squeeze(t, 8.2)}>${esc(t)}</text><text class="s" x="${f1(mid(n))}" y="${n.y + 41}" text-anchor="middle"${squeeze(s, 6.8)}>${esc(s)}</text></g>`;
+      const squeeze = (l, size) => (l.length * size > n.w - 20 - left ? ` textLength="${f1(n.w - 20 - left)}" lengthAdjust="spacingAndGlyphs"` : '');
+      return `<g class="node ${cls}" data-n="${i}"${paint(item)}${extra}><rect x="${f1(n.x)}" y="${n.y}" width="${f1(n.w)}" height="${H}" rx="6"/>${picture(item, n.x + 5, n.y + 5, 42)}<text class="t" x="${tx}" y="${n.y + 22}" text-anchor="middle"${squeeze(t, 8.2)}>${esc(t)}</text><text class="s" x="${tx}" y="${n.y + 41}" text-anchor="middle"${squeeze(s, 6.8)}>${esc(s)}</text></g>`;
     }).join('');
     return { svg: lines + dotted + boxes, spare: asides.length > 0, start: mid(byStep.get(res.steps[0])), box: [-24, -24, wide + 48, y + H + 92] };
   }
@@ -115,7 +120,7 @@
   // Break a long name over two lines so the drawing starts further left on a phone.
   const twoLines = t => { const w = t.split(' '); let best = [t, ''], len = t.length; for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(' '), b = w.slice(i).join(' '), m = Math.max(a.length, b.length); if (m < len) { len = m; best = [a, b]; } } return best; };
   function station(s, isLiquid, narrow, colors) {
-    const CELL = narrow ? 104 : 112, LEFT = narrow ? 104 : 176;
+    const CELL = narrow ? 104 : 112, PAD = anyIcons ? 30 : 0, LEFT = (narrow ? 104 : 176) + PAD;
     const shown = Math.min(s.count, SHOW), more = s.count - shown;
     const colour = {}, all = [...new Set([...Object.keys(s.inputs), ...Object.keys(s.outputs)])];
     all.forEach((i, k) => { colour[i] = colors && known(i) ? tone(i) : isLiquid(i) ? 'var(--pipe)' : HUES[k % HUES.length]; });
@@ -133,8 +138,9 @@
     const lane = (l, k, n, y, up) => {
       const col = colour[l.item], pipe = isLiquid(l.item);
       const [n1, n2] = narrow && l.item.length > 11 ? twoLines(l.item) : [l.item, ''];
-      if (narrow) labels += `<text class="name" x="0" y="${n2 ? y - 3 : y + 5}" style="fill:${col};font-size:15px"><tspan>${esc(n1)}</tspan><tspan x="0" dy="15">${esc(n2)}</tspan></text>`;
-      else labels += `<text class="name" x="0" y="${y + 1}" style="fill:${col}"${l.item.length > 20 ? ` textLength="${LEFT - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(l.item)}</text><text class="dim" x="0" y="${y + 17}">${pipe ? 'pipe' : up ? 'in' : 'out'}</text>`;
+      labels += picture(l.item, 0, y - 12, 26);
+      if (narrow) labels += `<text class="name" x="${PAD}" y="${n2 ? y - 3 : y + 5}" style="fill:${col};font-size:15px"><tspan>${esc(n1)}</tspan><tspan x="${PAD}" dy="15">${esc(n2)}</tspan></text>`;
+      else labels += `<text class="name" x="${PAD}" y="${y + 1}" style="fill:${col}"${l.item.length > 20 ? ` textLength="${LEFT - 16 - PAD}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(l.item)}</text><text class="dim" x="${PAD}" y="${y + 17}">${pipe ? 'pipe' : up ? 'in' : 'out'}</text>`;
       for (const b of l.belts) {
         if (b.from > shown) break;
         const x0 = cx(b.from) - 8, head = x => `<path d="M${x - 5} ${boxY - 10}L${x} ${boxY - 2}L${x + 5} ${boxY - 10}" fill="none" stroke="${col}" stroke-width="2.5"/>`, thin = d => `<path d="${d}" stroke="${col}" stroke-width="2.5" fill="none"/>`;
@@ -166,8 +172,9 @@
     if (fuelBelts.length) {
       const col = colors && known(H1.item) ? tone(H1.item) : 'var(--fuel)', y = boxY + boxH - 12, at = j => cx(holds[j - 1].from) + 12, top = boxB + strip + 2;
       const [n1, n2] = narrow ? twoLines(`${H1.item} (fuel)`) : [H1.item, ''];
-      if (narrow) labels += `<text class="name" x="0" y="${y - (n2 ? 10 : 0)}" style="fill:${col};font-size:15px"><tspan>${esc(n1)}</tspan><tspan x="0" dy="15">${esc(n2)}</tspan></text>`;
-      else labels += `<text class="name" x="0" y="${y - 8}" style="fill:${col}">${esc(n1)}</text><text class="dim" x="0" y="${y + 8}">fuel in</text>`;
+      labels += picture(H1.item, 0, y - 20, 26);
+      if (narrow) labels += `<text class="name" x="${PAD}" y="${y - (n2 ? 10 : 0)}" style="fill:${col};font-size:15px"><tspan>${esc(n1)}</tspan><tspan x="${PAD}" dy="15">${esc(n2)}</tspan></text>`;
+      else labels += `<text class="name" x="${PAD}" y="${y - 8}" style="fill:${col}">${esc(n1)}</text><text class="dim" x="${PAD}" y="${y + 8}">fuel in</text>`;
       for (const b of fuelBelts) {
         if (b.from > holds.length) break;
         const size = b.to - b.from + 1, ways = splitWays(size), x0 = cx(holds[b.from - 1].from) - 8, last = Math.min(b.to, holds.length), thin = d => `<path d="${d}" stroke="${col}" stroke-width="2.5" fill="none"/>`;
@@ -195,5 +202,5 @@
     return `<svg width="${W2}" height="${H}" viewBox="0 0 ${W2} ${H}" role="img" aria-label="${esc(`${plural(s.count, s.machine)} with input belts above and output belts below. The hookups are written out next to this drawing.`)}">${lines}${boxes}${label}${labels}</svg>`;
   }
 
-  window.PlannerDiagram = { flow, station, COLORS, esc, num, pct, plural, many, fillText, splitWays };
+  window.PlannerDiagram = { flow, station, COLORS, ICONS, icon, esc, num, pct, plural, many, fillText, splitWays };
 })();
