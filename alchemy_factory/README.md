@@ -28,10 +28,24 @@ They are matched by eye to the item icons.
 The pictures are in `icons/` and listed in `data/item-icons.js`. An item without one just shows its name.
 They come from alchemyfactoryrecipes.com. Mick was told on the community Discord that they can be used. Keep the credit.
 
+## Sections
+The Sections view draws each step as blocks to build, to scale, with every belt on its own height. Running belts between blocks is left to you.
+`sections.js` cuts a step where no belt or furnace reaches the next machine, then puts each belt on the lowest height that is clear.
+Machine shapes and port positions are in `data/machine-shapes.js`.
+- Seen in Mick's build: a belt crosses another one level up, each change of height needs a lift, and a lift fills one tile. A lift can feed a port directly.
+- A plain splitter is the one tile where the belt divides. Filter and priority splitters are 2×2, cost more and can back up, so
+  layouts use a filter only where two products share one output. Its port positions are a guess. Priority splitters are never used.
+- Sections have no spare rows.
+- Every belt meets the edge of a section on the floor, so sections join at the same height.
+- "Stacks well" and "Stacks poorly" come from shape, and from the game's own descriptions: Crucibles, Kilns, Alembics and Iron Smelters
+  "can only be built on a furnace", and a Stackable Crucible "transfers heat to the device above it".
+- Supports under raised belts are not drawn.
+
 ## Where the data comes from
 The recipes come from a community dataset
 (github.com/alchemyfactorytools/alchemyfactorytools.github.io, which credits starfi5h/AlchemyFactoryCalculator).
-Furnace slots come from the same dataset. Port counts and sizes come from alchemyfactoryrecipes.com. The planner credits all three at the bottom of its controls; keep that credit.
+Furnace slots come from the same dataset. Port counts and sizes come from alchemyfactoryrecipes.com. Machine shapes and port positions come from github.com/PheeZz/alchemy-factory-calculator, which read them from the game's files. That project
+states no licence. The planner credits all four at the bottom of its controls; keep that credit.
 Mick asked on a community Discord, and the owner of the community site and its GitHub project said reuse was fine.
 That was an informal yes, not a written licence.
 None of the recipe, heat or speed numbers have been checked in the game.
@@ -49,14 +63,16 @@ None of the recipe, heat or speed numbers have been checked in the game.
 - "Use material from this build" looks for fuel or fertilizer among what the build makes, up to three steps away. It is marked
   inefficient when it adds over half again as many machines (and at least 6) or eats over half of its own output, and complex
   when it needs three new steps or leaves three uneven belts.
-- Every belt carries one item. Where a machine has one belt output for several products, filters sit at the machine.
+- Every belt carries one item. Where a machine has one belt output for several products, filters (2×2) sit at the machine.
+  The default recipes avoid this wherever another automated recipe exists, and the plan says when it cannot be avoided.
 - Where a machine has a belt output for each product, each output carries only one of them.
 - Coins travel in stacks of 50.
 - By-products are used up before anything new is made.
 - Catalysts in the Advanced Athanor, Wagons, Catapults and Cargo Lifts are left out.
 
 ## Files
-`engine.js` does the arithmetic, `diagram.js` draws, `hookups.js` writes the instructions, `app.js` runs the page.
-Tests: `node --test test/engine.test.js`
+`engine.js` does the arithmetic, `diagram.js` draws, `hookups.js` writes the instructions, `sections.js` and `section-view.js` make the
+Sections view, `app.js` runs the page.
+Tests: `node --test test/`
 
 Fonts: Alegreya and Alegreya Sans, SIL Open Font License (see `fonts/`).

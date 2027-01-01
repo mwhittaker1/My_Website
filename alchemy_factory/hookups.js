@@ -71,7 +71,10 @@
     // One output port, several products: they are split at the machine so every belt after it has one item.
     function sharedText(s) {
       const items = s.node.shared, n = items.length - 1;
-      return `Each ${s.machine} has one belt output, so ${list(items)} come out together. Put ${plural(n, 'Filter Splitter')} right at ${s.count === 1 ? 'the machine' : 'each machine'}${s.count === 1 ? '' : ` (${s.filters} in all)`}, before any belts join. After that every belt carries one item. If ${items.length === 2 ? 'either' : 'any'} product backs up, the machine stops, so keep ${items.length === 2 ? 'both' : 'all of them'} moving.`;
+      // Recipes for the same items that need no filter. Only worth naming if they cover everything this step makes.
+      const clean = i => engine.makers[i].some(r => !engine.data.machines[r.machine].manual && Object.keys(r.out).filter(x => !engine.isLiquid(x)).length <= engine.data.machines[r.machine].beltOut), only = items.filter(i => !clean(i));
+      const avoid = only.length ? `No other automated recipe makes ${list(only)} without this, so this cannot be avoided.` : `To avoid it, pick another recipe for ${list(items)}.`;
+      return `Each ${s.machine} has one belt output, so ${list(items)} come out together. This needs ${plural(n, 'Filter Splitter')} (2×2 tiles${n > 1 ? ' each' : ''}) right at ${s.count === 1 ? 'the machine' : 'each machine'}${s.count === 1 ? '' : ` (${s.filters} in all)`}, before any belts join. After that every belt carries one item. ${avoid} If ${items.length === 2 ? 'either' : 'any'} product backs up, the machine stops, so keep ${items.length === 2 ? 'both' : 'all of them'} moving.`;
     }
 
     // Why a step has a few more machines than the flow alone needs.
@@ -107,7 +110,7 @@
       const by = new Map(); for (const u of res.uneven) if (!only || u.step === only) { const k = u.step.no + u.item; by.set(k, (by.get(k) || []).concat(u)); }
       return [...by.values()].map(us => {
         const u = us.reduce((a, b) => (b.worst.start < a.worst.start ? b : a)), w = u.worst;
-        return `${us.length > 1 ? `${us.length} ${u.item} belts split unevenly. The worst is belt ${u.belt.no}, which` : `${u.item} belt ${u.belt.no}`} has to send ${list(u.links.map(l => `${num(l.rate)}/min to ${goes(l)}`))}. Splitters share it equally at first, so ${goes(w.link)} starts with ${pct(w.start)} of what it needs from that belt and catches up only once the others back up. A Priority Splitter that serves it first should avoid the slow start.`;
+        return `${us.length > 1 ? `${us.length} ${u.item} belts split unevenly. The worst is belt ${u.belt.no}, which` : `${u.item} belt ${u.belt.no}`} has to send ${list(u.links.map(l => `${num(l.rate)}/min to ${goes(l)}`))}. Splitters share it equally at first, so ${goes(w.link)} starts with ${pct(w.start)} of what it needs from that belt and catches up only once the others back up. Plain splitters still get there. For a quicker start, give it a belt of its own.`;
       });
     }
 
