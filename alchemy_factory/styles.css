@@ -100,6 +100,7 @@ svg .node .plate,svg .plate{fill:var(--plate)!important;stroke:none!important}
 .legend{display:grid;gap:8px}.legend p{max-width:80ch;margin-top:8px}.legend summary{font:inherit;font-weight:700}
 .chip{display:inline-block;padding:1px 10px;border-radius:12px;font-weight:700;font-size:15px;white-space:nowrap}
 .chip.good{background:light-dark(#d9eed6,#24472a);color:light-dark(#1c5426,#bfe8bd)}.chip.some{background:var(--mark)}.chip.bad{background:var(--badfill);color:var(--bad)}
+.swap{display:flex;flex-wrap:wrap;gap:8px}.swap button{display:grid;gap:2px;text-align:left;background:none;color:var(--ink);border:2px solid var(--line);padding:8px 14px}.swap button span{font-weight:400;font-size:15px;color:var(--soft)}.swap button[aria-pressed=true]{border-color:var(--sulphur);background:var(--mark)}.swap button[aria-pressed=true] span{color:inherit}
 .module{display:grid;gap:12px;padding-top:6px}.module+.module{border-top:1px dashed var(--line);padding-top:18px}.module h4{margin:0;font-size:18px}.module h4 small{font-weight:400;color:var(--soft);font-size:15px;margin-left:10px}.module p{max-width:80ch}
 .pictures{display:flex;flex-wrap:wrap;gap:18px 32px;align-items:flex-start}.pictures figure{margin:0;max-width:100%}.pictures figcaption{color:var(--soft);font-size:15px;margin-bottom:4px}
 .module svg{display:block}.module .lt{font-weight:700;font-size:15px}.module .mark{fill:var(--sulphur);stroke:#24161f;stroke-width:1.5}.module .mk{fill:#24161f;font-weight:700;font-size:14px}

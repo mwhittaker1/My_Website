@@ -40,6 +40,10 @@ Machine shapes and port positions are in `data/machine-shapes.js`.
 - "Stacks well" and "Stacks poorly" come from shape, and from the game's own descriptions: Crucibles, Kilns, Alembics and Iron Smelters
   "can only be built on a furnace", and a Stackable Crucible "transfers heat to the device above it".
 - Supports under raised belts are not drawn.
+- A step on furnaces can offer an efficient layout as well (`efficient` in `sections.js`). The simple layout stays the default, and the choice
+  is saved with the plan. A block is one furnace with two rows back to back: inputs from the outside, products out through the channel
+  between them, the furnace turned a quarter if that fits more. It is offered only where it saves furnaces, for machines that make one
+  product and take every input on one face. So not for Athanors or Cauldrons. Nothing has to hang over the edge of a furnace.
 
 ## Where the data comes from
 The recipes come from a community dataset

@@ -9,7 +9,7 @@
   const key = (x, y) => x + ',' + y;
 
   function create(engine, shapes) {
-    const { isLiquid, data } = engine;
+    const { isLiquid, data, evenGroups } = engine;
 
     // ---- cutting a step into sections ----
     // A section ends where no belt and no furnace reaches over to the next machine.
@@ -77,6 +77,17 @@
       return y;
     }
 
+    // The shared run of one belt: a chain of splitters, or a straight line where belts join or pipes branch.
+    // It goes right along the ports if it has that side to itself and no split or join lands in front of a port.
+    function route(c, lanes, b, flip, lone) {
+      const n = lanes.length, splits = c.side === 'in' && !c.pipe, three = k => (k.length > 3 ? parts(k).some(three) : k.length === 3), tight = lone && lanes.every((y, k) => !k || y - lanes[k - 1] > 1) && (splits ? !three(lanes) : n < 3), x = tight ? -1 : -2, runs = [], spots = [];
+      let y = lanes[n - 1];
+      if (splits) y = tree(lanes, x, runs, spots);
+      else if (n > 1) { runs.push([x, lanes[0], x, y]); if (tight) y = lanes[0] + Math.floor((y - lanes[0]) / 2); else for (const q of lanes) runs.push([x, q, -1, q]); }
+      c.ends.push({ y, belt: b, x: flip(n > 1 ? x - (splits ? treeDepth(n) - 1 : 0) : -1), one: n === 1 });
+      c.runs.push(...runs.map(r => [flip(r[0]), r[1], flip(r[2]), r[3]])); c.spots.push(...spots.map(q => [flip(q[0]), q[1], q[2]]));
+    }
+
     function layout(s, a, b) {
       const shape = shapes[s.machine], n = b - a + 1;
       if (s.info.manual) return { none: `A ${s.machine} is planted and harvested by hand, so it has no belts to lay out.` };
@@ -98,7 +109,7 @@
             const need = k * pitch - back - front; y += furnaces.length ? back : 0; furnaces.push({ y, no: j + 1, n: k }); for (let i = 0; i < k; i++) machines.push({ y: y + i * pitch, z: base }); y += Math.max(F.size[1], need) + front;
           }
         });
-        if (extra) notes.push(`The plan counts ${H1.holds[0].to - H1.holds[0].from + 1} ${s.machine}${H1.holds[0].to > H1.holds[0].from ? 's' : ''} to a ${H1.device} by heating slots. In one row only ${fits} ${fits === 1 ? 'fits' : 'fit'}, so this drawing uses ${furnaces.length} furnaces. Turn some machines or add a second row to save furnaces.`);
+        if (extra) notes.push(`The plan counts ${H1.holds[0].to - H1.holds[0].from + 1} ${s.machine}${H1.holds[0].to > H1.holds[0].from ? 's' : ''} to a ${H1.device} by heating slots. In one row only ${fits} ${fits === 1 ? 'fits' : 'fit'}, so this drawing uses ${furnaces.length} furnaces.`);
       } else for (let i = 0; i < n; i++) machines.push({ y: i * pitch, z: 0 });
       // Products that share one output need a filter splitter, 2 by 2, right in front of it. Belts on that side start behind it.
       const X1 = Math.max(W, F ? F.size[0] : 0), sideOf = w => w.port[1] === 'L' || (w.side === 'in' && w.port[1] !== 'R'), share = on.find(w => w.filter === 0), R = X1 + (share && !sideOf(share) ? 2 : 0), Q = share && sideOf(share) ? -2 : 0, deep = Math.max(...machines.map(m => m.y + D), ...furnaces.map(f => f.y + F.size[1]));
@@ -116,33 +127,104 @@
         const shared = w.filter !== undefined, turn = py ? -1 : 1, row = (face === 'U' ? py - 1 : face === 'D' ? py + 1 : py) + (w.filter ? turn : 0), c = { ...w, z, left, runs: [], spots: [], stubs: [], ends: [], drops: [] };
         const inner = left ? px - (face === 'L' ? 1 : 0) : px + (face === 'R' ? 1 : 0), edge = flip(-1), lone = on.every(v => v === w || sideOf(v) !== left);
         for (const b of w.belts) {
-          const lanes = (b.ys ? b.ys.map(y => y + py) : machines.slice(b.from - 1, b.to).map(m => m.y + row)).sort((p, q) => p - q), n = lanes.length, splits = w.side === 'in' && !w.pipe;
+          const lanes = (b.ys ? b.ys.map(y => y + py) : machines.slice(b.from - 1, b.to).map(m => m.y + row)).sort((p, q) => p - q);
           for (const y of lanes) {
             c.drops.push([edge, y]); c.stubs.push([shared ? edge : face === 'U' || face === 'D' ? px : inner, y, edge, y]);
             if (w.filter === 0) { filters.push({ x: left ? Q : X1, y: Math.min(y, y + turn), z }); if (!left && inner < X1) c.stubs.push([inner, y, X1 - 1, y]); }
           }
-          // The shared run goes right along the ports if it has that side to itself and no split or join lands in front of a port.
-          const three = k => (k.length > 3 ? parts(k).some(three) : k.length === 3), tight = lone && lanes.every((y, k) => !k || y - lanes[k - 1] > 1) && (splits ? !three(lanes) : n < 3), x = tight ? -1 : -2, runs = [], spots = [];
-          let y = lanes[n - 1];
-          if (splits) y = tree(lanes, x, runs, spots);
-          else if (n > 1) {                        // belts join, and pipes branch, along one straight line
-            runs.push([x, lanes[0], x, y]); if (tight) y = lanes[0] + Math.floor((y - lanes[0]) / 2); else for (const q of lanes) runs.push([x, q, -1, q]);
-          }
-          c.ends.push({ y, belt: b, x: flip(n > 1 ? x - (splits ? treeDepth(n) - 1 : 0) : -1), one: n === 1 });
-          c.runs.push(...runs.map(r => [flip(r[0]), r[1], flip(r[2]), r[3]])); c.spots.push(...spots.map(q => [flip(q[0]), q[1], q[2]]));
+          route(c, lanes, b, flip, lone);
         }
         return c;
       });
-      const far = l => conns.filter(c => c.left === l).flatMap(c => c.ends.map(e => e.x)).reduce((v, x) => (l ? Math.min(v, x) : Math.max(v, x)), l ? Q - 1 : R);
-      for (const c of conns) { c.floor = []; c.rises = []; c.cells = tiles([...c.runs, ...c.ends.map(e => [far(c.left), e.y, e.x, e.y])]); c.fixed = tiles(c.stubs); }
-
-      stackUp(conns, { shape, base, F, machines, furnaces, filters });
+      const solids = { shape, base, F, machines, furnaces, filters }; settle(conns, Q - 1, R); stackUp(conns, solids);
       const x0 = ground(conns.filter(c => c.left), Q - 1, -1), x1 = conns.some(c => !c.left) ? ground(conns.filter(c => !c.left), R, 1) : X1 - 1;
       for (const c of conns) c.cells = tiles(c.runs);
-      const lifts = conns.filter(c => !c.pipe).reduce((v, c) => v + c.rises.length + (c.level === c.z ? 0 : c.drops.length), 0), over = overlaps(conns), top = Math.max(base + H, ...conns.map(c => Math.max(c.level, c.z) + 1));
-      const out = { s, from: a, to: b, n, shape, heater: F ? { device: H1.device, size: F.size } : null, base, machines, furnaces, filters, conns, over, lifts, missing, notes, x0, x1, y0: Math.min(0, ...conns.flatMap(c => [...filled(c).keys()]).map(k => +k.split(',')[1])), y1: Math.max(deep - 1, ...conns.flatMap(c => [...filled(c).keys()]).map(k => +k.split(',')[1])), W, D, H, X1, R, Q, top };
-      out.size = [x1 - x0 + 1, out.y1 - out.y0 + 1, top]; out.stack = stacking(out);
-      return out;
+      return finish({ s, from: a, to: b, n, shape, heater: F ? { device: H1.device, size: F.size } : null, base, machines, furnaces, filters, conns, missing, notes, x0, x1, W, D, H, X1, R, Q }, deep);
+    }
+    // The tiles each side belt needs while heights are chosen: its runs, and its way out to the edge.
+    function settle(conns, left, right) {
+      const far = l => conns.filter(c => c.left === l).flatMap(c => c.ends.map(e => e.x)).reduce((v, x) => (l ? Math.min(v, x) : Math.max(v, x)), l ? left : right);
+      for (const c of conns) { c.floor = []; c.rises = []; c.cells = tiles([...c.runs, ...c.ends.map(e => [far(c.left), e.y, e.x, e.y])]); c.fixed = tiles(c.stubs); }
+    }
+    function finish(L, deep) {
+      const { conns } = L, rows = conns.flatMap(c => [...filled(c).keys()]).map(k => +k.split(',')[1]);
+      L.lifts = conns.filter(c => !c.pipe).reduce((v, c) => v + c.rises.length + (c.level === c.z ? 0 : c.drops.length), 0); L.over = overlaps(conns); L.top = Math.max(L.base + L.H, ...conns.map(c => Math.max(c.level, c.z) + 1));
+      L.y0 = Math.min(0, ...rows); L.y1 = Math.max(deep - 1, ...rows); L.size = [L.x1 - L.x0 + 1, L.y1 - L.y0 + 1, L.top]; L.stack = stacking(L);
+      return L;
+    }
+
+    // ---- the efficient layout: one furnace to a block, with two rows back to back ----
+    // Each row takes its inputs from the outside. What it makes goes into the channel between the rows and out at the ends.
+    // The furnace may be turned. Only machines that take every input on one face and make one thing (or make it on that same face) fit this.
+    function block(s, turned, n, rate) {
+      const shape = shapes[s.machine], F0 = shapes[s.heater.device], size = turned ? [F0.size[1], F0.size[0], F0.size[2]] : F0.size, [FX, FY, base] = size, [W, D, H] = shape.size, room = FX - 2 * W, most = Math.floor(FY / D);
+      const rows = n > most ? [Math.ceil(n / 2), Math.floor(n / 2)] : [n, 0]; if (room < 0 || rows[0] > most || shape.tops) return null;
+      const need = (side, item) => { const b = (side === 'in' ? s.inBelts : s.outBelts)[item][0], cap = isLiquid(item) ? Infinity : b.load / b.full, each = rate * s.node[side][item]; return { each, k: b.of, fit: Math.max(1, Math.floor(cap / each * (1 + 1e-9))), plan: b.load }; };
+      const wanted = () => ['in', 'out'].flatMap(side => Object.keys(side === 'in' ? s.inBelts : s.outBelts).flatMap(item => Array.from({ length: need(side, item).k }, () => ({ side, item, pipe: isLiquid(item) }))));
+      const plain = wanted(); if (usePorts(s, plain, shape).length || plain.some(w => w.side === 'in' && w.port[1] !== 'L')) return null;
+      const middle = plain.filter(w => w.side === 'out' && w.port[1] !== 'L'); if (middle.length > 1 || middle.some(w => !'RT'.includes(w.port[1]))) return null;
+      if (middle.length && !room) return null;
+      const machines = [], conns = [], notes = [], furnaces = [{ x: 0, y: 0, no: 1, n }], uneven = new Set();
+      rows.forEach((k, row) => { for (let i = 0; i < k; i++) machines.push({ x: row ? FX - W : 0, y: FY - D * (i + 1), z: base, row }); });
+      const fuelled = !!s.heater.belts, [, , , fy, fz] = F0.ports[0], belt = (load, plan) => ({ load, full: 0, of: 1, part: Math.abs(load - plan) < 1e-6 * load ? 1 : .5 });
+      const lanesOf = (row, py) => machines.filter(m => m.row === row).map(m => m.y + (row ? D - 1 - py : py)).sort((a, b) => a - b);
+      const cut = (lanes, sizes) => { let a = 0; return sizes.map(z => lanes.slice(a, a += z)); };
+      for (const row of [0, 1]) if (rows[row]) {
+        const mine = wanted(); usePorts(s, mine, shape); const side = mine.filter(w => w.port[1] === 'L'), left = !row, flip = x => (left ? x : FX - 1 - x), lone = side.length + (left && fuelled && !turned ? 1 : 0) === 1;
+        for (const w of side) {
+          const q = need(w.side, w.item), [, , , py, pz] = w.port, c = { ...w, row, z: base + pz, left, belts: [], runs: [], spots: [], stubs: [], ends: [], drops: [] }, lanes = lanesOf(row, py), m = Math.min(q.fit, lanes.length);
+          const groups = cut(lanes, q.k > 1 ? lanes.map(() => 1) : w.pipe ? [lanes.length] : w.side === 'in' ? level(evenGroups(lanes.length, m)) : share(lanes.length, Math.ceil(lanes.length / m)));
+          for (const y of lanes) { c.drops.push([flip(-1), y]); c.stubs.push([flip(-1), y, flip(-1), y]); }
+          for (const g of groups) { const b = belt(q.each / q.k * g.length, q.plan); c.belts.push(b); route(c, g, b, flip, lone); }
+          if (w.side === 'in' && groups.some(g => g.length !== groups[0].length)) uneven.add(w.item);
+          conns.push(c);
+        }
+      }
+      if (fuelled) {
+        const b = belt(rate * s.node.fuel * n, s.heater.belts[0].load), c = { side: 'in', item: s.heater.item, pipe: false, fuel: true, port: F0.ports[0], z: fz, left: true, belts: [b], runs: [], spots: [], stubs: [], ends: [], drops: [] };
+        if (turned) conns.push(Object.assign(c, { end: true, level: fz, stubs: [[fy, -1, fy, -1]], floor: [], rises: [[fy, -1]], ends: [{ x: fy, y: -1, y1: -1, belt: b }] }));
+        else { c.drops.push([-1, fy]); c.stubs.push([-1, fy, -1, fy]); route(c, [fy], b, x => x, false); conns.push(c); }
+      }
+      // The channel. One line for both rows if a belt can carry it, otherwise a line for each row, which may leave at both ends.
+      for (const w of middle) {
+        const q = need('out', w.item), [, face, px, py, pz] = w.port, z = base + pz + (face === 'T' ? 1 : 0), from = face === 'T' ? px : W; if (q.k > 1) return null;
+        const line = (x, parts, way) => {
+          const c = { ...w, end: true, z, level: z, left: false, belts: [], runs: [], spots: [], drops: [], floor: [], rises: [], ends: [], stubs: parts.flatMap(row => lanesOf(row, py).map(y => [row ? FX - 1 - from : from, y, x, y])) }; if (parts.length === 1 && rows[1]) c.row = parts[0];
+          for (const [g, up] of way) { const b = belt(q.each * g.length, q.plan), y = up ? FY : -1; c.belts.push(b); c.ends.push({ x, y, y1: y, belt: b }); c.runs.push([x, up ? Math.min(...g) : Math.max(...g), x, y]); if (!w.pipe && z) c.rises.push([x, y]); }
+          conns.push(c);
+        };
+        const both = [0, 1].filter(row => rows[row]);
+        if (w.pipe || n <= q.fit) line(W, both, [[both.flatMap(row => lanesOf(row, py)), true]]);
+        else if (rows[1] && room < 2) return null;
+        else for (const row of both) {
+          const lanes = lanesOf(row, py), low = Math.floor(lanes.length / 2), x = row ? FX - 1 - W : W;
+          if (lanes.length <= q.fit) line(x, [row], [[lanes, true]]); else if (turned || lanes.length - low > q.fit) return null; else line(x, [row], [[lanes.slice(0, low), false], [lanes.slice(low), true]]);
+        }
+      }
+      const outer = conns.filter(c => !c.end), solids = { shape, base, F: { size }, machines, furnaces, filters: [] }; settle(outer, -1, FX);
+      for (const c of conns) if (c.end) { c.cells = tiles(c.runs); c.fixed = tiles(c.stubs); }
+      let x0 = 0, x1 = FX - 1;
+      for (const left of [true, false]) { const mine = outer.filter(c => c.left === left); if (!mine.length) continue; stackUp(mine, solids); if (left) x0 = ground(mine, -1, -1); else x1 = ground(mine, FX, 1); }
+      for (const c of outer) c.cells = tiles(c.runs);
+      if (uneven.size) notes.push(`The ${list([...uneven])} belts feed groups of different sizes. Splitters share equally at first, so the larger groups reach full speed once the smaller ones back up.`);
+      return finish({ s, block: true, turned, from: 1, to: n, n, shape, heater: { device: s.heater.device, size }, base, machines, furnaces, filters: [], conns, missing: [], notes, x0, x1, W, D, H, X1: FX, R: FX, Q: 0 }, FY);
+    }
+    // Groups as equal as they can be, as long as each still splits evenly: 4 and 3 rather than 6 and 1.
+    const level = g => { const n = g.reduce((a, b) => a + b, 0), q = share(n, g.length); return q.every(k => evenGroups(k, k).length === 1) ? q : g; };
+    const share = (n, k) => Array.from({ length: k }, (_, j) => Math.floor(n / k) + (j < n % k ? 1 : 0));
+    // Blocks for a whole step, or null where they would not save a furnace over the simple sections.
+    function efficient(s, simple) {
+      if (!s.heater || s.info.manual || s.node.shared || !shapes[s.machine] || !shapes[s.heater.device]) return null;
+      const before = simple.reduce((a, k) => a + k.copies.length * k.layout.furnaces.length, 0), attempt = (...a) => { try { return block(s, ...a); } catch { return null; } };
+      const top = Math.min(Math.max(...s.banks.map(b => b.n)), s.node.perHeater), full = Math.max(...s.banks.map(b => b.use)) * s.node.rate; let best = null;
+      for (const turned of shapes[s.heater.device].size[0] === shapes[s.heater.device].size[1] ? [false] : [false, true]) for (let n = top; n > (best ? best.n : 0); n--) if (attempt(turned, n, full)) { best = { turned, n }; break; }
+      if (!best) return null;
+      const kinds = new Map(); let at = 1, furnaces = 0;
+      for (const b of s.banks) {
+        const k = Math.ceil(b.n / best.n), sizes = b.n % k ? [...Array(k - 1).fill(best.n), b.n - (k - 1) * best.n] : Array(k).fill(b.n / k); furnaces += k;
+        for (const n of sizes) { const name = n + ':' + sig(b.use); if (!kinds.has(name)) { const L = attempt(best.turned, n, b.use * s.node.rate); if (!L) return null; kinds.set(name, { from: at, to: at + n - 1, n, copies: [], layout: L }); } kinds.get(name).copies.push([at, at + n - 1]); at += n; }
+      }
+      return furnaces < before ? { kinds: [...kinds.values()], furnaces, before, per: best.n } : null;
     }
     // Every belt meets the edge of the section on the floor, so sections join without changing height. A raised belt gets a
     // lift of its own, on the nearest tile where its floor end is not in the way. Works outward from the edge, one side at a time.
@@ -192,7 +274,7 @@
     function stackUp(conns, o) {
       const solid = new Map(); const block = (x, y, z) => solid.set(key(x, y), (solid.get(key(x, y)) || []).concat([z]));
       const box = (size, tops, y, z, x = 0) => { for (let i = 0; i < size[0]; i++) for (let j = 0; j < size[1]; j++) block(x + i, y + j, [z, z + (tops ? tops[j][i] : size[2])]); };
-      for (const m of o.machines) box(o.shape.size, o.shape.tops, m.y, m.z); for (const f of o.furnaces) box(o.F.size, null, f.y, 0); for (const f of o.filters) box([2, 2, 1], null, f.y, f.z, f.x);
+      for (const m of o.machines) box(o.shape.size, o.shape.tops, m.y, m.z, m.x); for (const f of o.furnaces) box(o.F.size, null, f.y, 0); for (const f of o.filters) box([2, 2, 1], null, f.y, f.z, f.x);
       const clash = (c, level, put, set) => {
         for (const k of c.cells.keys()) {
           for (const [lo, hi] of solid.get(k) || []) if (level >= lo && level < hi) return true;
@@ -268,7 +350,7 @@
       }
       return [...kinds.values()].map(k => Object.assign(k, { layout: layout(s, k.from, k.to) }));
     }
-    return { sections, layout, cut };
+    return { sections, efficient, layout, cut };
   }
 
   const api = { create };
